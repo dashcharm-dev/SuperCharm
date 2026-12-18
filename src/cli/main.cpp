@@ -1,4 +1,5 @@
-﻿#include <cstdint>
+﻿#include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -264,10 +265,14 @@ int run_synthesize(const CliOptions& options) {
     std::cerr << "error: " << voicebank.error << "\n";
     return 1;
   }
+  const auto selected_devices =
+      supercharm::engine::select_devices(options.device);
+  const ins::Place place =
+      selected_devices.empty() ? ins::CPUPlace(0) : selected_devices.front();
   const auto vocal_model = supercharm::engine::CompactTimbreModel::load(
-      options.vocal_model_path, ins::CPUPlace());
+      options.vocal_model_path, place);
   const auto fricative_model = supercharm::engine::CompactTimbreModel::load(
-      options.fricative_model_path, ins::CPUPlace());
+      options.fricative_model_path, place);
 
   const std::string payload = read_stdin_text();
   std::string error;
@@ -367,12 +372,18 @@ bool is_loopback_host(const std::string& host) {
   return host == "127.0.0.1" || host == "localhost" || host == "::1";
 }
 
+struct DaemonDevice {
+  ins::Place place;
+  std::shared_ptr<const supercharm::engine::CompactTimbreModel> vocal_model;
+  std::shared_ptr<const supercharm::engine::CompactTimbreModel> fricative_model;
+};
+
 struct DaemonState {
   CliOptions options;
   std::string auth_token;
   supercharm::engine::VoicebankAssets voicebank;
-  supercharm::engine::CompactTimbreModel vocal_model;
-  supercharm::engine::CompactTimbreModel fricative_model;
+  std::vector<DaemonDevice> devices;
+  std::atomic<size_t> next_device{0};
 };
 
 std::string json_error_body(const std::string& message) {
@@ -446,10 +457,14 @@ supercharm::net::HttpServerResponse daemon_handler(
       response.body = json_error_body(error);
       return response;
     }
+    const size_t device_index =
+        state->next_device.fetch_add(1, std::memory_order_relaxed) %
+        state->devices.size();
+    const DaemonDevice& device = state->devices[device_index];
     auto result = supercharm::engine::synthesize(*synth_request,
                                                  state->voicebank,
-                                                 state->vocal_model,
-                                                 state->fricative_model,
+                                                 *device.vocal_model,
+                                                 *device.fricative_model,
                                                  &error);
     if (!result.has_value()) {
       response.status_code = 400;
@@ -532,17 +547,26 @@ int run_daemon(const CliOptions& options) {
     return 1;
   }
   state->voicebank = std::move(*voicebank.assets);
-  state->vocal_model = supercharm::engine::CompactTimbreModel::load(
-      options.vocal_model_path, ins::CPUPlace());
-  state->fricative_model = supercharm::engine::CompactTimbreModel::load(
-      options.fricative_model_path, ins::CPUPlace());
+  for (const ins::Place& place : devices) {
+    DaemonDevice device;
+    device.place = place;
+    device.vocal_model =
+        std::make_shared<supercharm::engine::CompactTimbreModel>(
+            supercharm::engine::CompactTimbreModel::load(
+                options.vocal_model_path, place));
+    device.fricative_model =
+        std::make_shared<supercharm::engine::CompactTimbreModel>(
+            supercharm::engine::CompactTimbreModel::load(
+                options.fricative_model_path, place));
+    state->devices.push_back(std::move(device));
+  }
 
   std::string device_summary;
-  for (const auto& device : devices) {
+  for (const auto& device : state->devices) {
     if (!device_summary.empty()) {
       device_summary += ",";
     }
-    device_summary += supercharm::engine::place_to_string(device);
+    device_summary += supercharm::engine::place_to_string(device.place);
   }
   std::cout << "SuperCharm daemon listening on http://" << options.host << ":"
             << options.port << " (devices=" << device_summary

@@ -13,6 +13,8 @@ namespace {
 
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 constexpr double kLowHarmonicTail = 300.0;
+constexpr double kTwoPi = 6.283185307179586476925286766559;
+constexpr size_t kResponseBatchSize = 512;
 
 std::vector<std::optional<Slot3>> toSlot3(const PlanSlots& slots) {
   std::vector<std::optional<Slot3>> out;
@@ -170,6 +172,112 @@ std::optional<RenderOut> render(
     return index < f0.size() ? f0[index] : kNan;
   };
 
+  const double vocal_rows = static_cast<double>(vocal_model.info().rows);
+  const double vocal_row_scale = vocal_rows / ref_f0;
+  const auto normalized_phase_row = [&](double phase, double row_mult) {
+    const double rm = row_mult != 0.0 ? row_mult : 1.0;
+    double row = std::fmod((phase / kTwoPi) * vocal_row_scale * rm, vocal_rows);
+    if (row < 0.0) {
+      row += vocal_rows;
+    }
+    return row;
+  };
+
+  std::vector<double> pending_voiced_rows;
+  std::vector<double> pending_voiced_weights;
+  std::vector<size_t> pending_voiced_indices;
+  pending_voiced_rows.reserve(kResponseBatchSize);
+  pending_voiced_weights.reserve(kResponseBatchSize * voiced_weights.size());
+  pending_voiced_indices.reserve(kResponseBatchSize);
+
+  std::vector<double> pending_cf_rows;
+  std::vector<double> pending_cf_weights;
+  std::vector<size_t> pending_cf_indices;
+  pending_cf_rows.reserve(kResponseBatchSize);
+  pending_cf_weights.reserve(kResponseBatchSize * cf_weights.size());
+  pending_cf_indices.reserve(kResponseBatchSize);
+
+  std::vector<double> pending_tail_rows;
+  std::vector<double> pending_tail_weights;
+  std::vector<size_t> pending_tail_indices;
+  pending_tail_rows.reserve(kResponseBatchSize);
+  pending_tail_weights.reserve(kResponseBatchSize * voiced_weights.size());
+  pending_tail_indices.reserve(kResponseBatchSize);
+
+  const auto flush_voiced_add = [&]() {
+    if (pending_voiced_indices.empty()) {
+      return;
+    }
+    const std::vector<double> values =
+        vocal_model.sample_at_rows(pending_voiced_rows, pending_voiced_weights);
+    for (size_t i = 0; i < values.size(); i++) {
+      voiced_source[pending_voiced_indices[i]] += values[i];
+    }
+    pending_voiced_rows.clear();
+    pending_voiced_weights.clear();
+    pending_voiced_indices.clear();
+  };
+
+  const auto flush_cf_add = [&]() {
+    if (pending_cf_indices.empty()) {
+      return;
+    }
+    const std::vector<double> values =
+        fricative_model.sample_at_rows(pending_cf_rows, pending_cf_weights);
+    for (size_t i = 0; i < values.size(); i++) {
+      cf_source[pending_cf_indices[i]] += values[i];
+    }
+    pending_cf_rows.clear();
+    pending_cf_weights.clear();
+    pending_cf_indices.clear();
+  };
+
+  const auto flush_tail_replace = [&]() {
+    if (pending_tail_indices.empty()) {
+      return;
+    }
+    const std::vector<double> values =
+        vocal_model.sample_at_rows(pending_tail_rows, pending_tail_weights);
+    for (size_t i = 0; i < values.size(); i++) {
+      voiced_source[pending_tail_indices[i]] = values[i];
+    }
+    pending_tail_rows.clear();
+    pending_tail_weights.clear();
+    pending_tail_indices.clear();
+  };
+
+  const auto push_voiced = [&](size_t index, double phase, double row_mult) {
+    pending_voiced_indices.push_back(index);
+    pending_voiced_rows.push_back(normalized_phase_row(phase, row_mult));
+    pending_voiced_weights.insert(pending_voiced_weights.end(),
+                                  voiced_weights.begin(),
+                                  voiced_weights.end());
+    if (pending_voiced_indices.size() >= kResponseBatchSize) {
+      flush_voiced_add();
+    }
+  };
+
+  const auto push_cf = [&](size_t index, double row_position) {
+    pending_cf_indices.push_back(index);
+    pending_cf_rows.push_back(row_position);
+    pending_cf_weights.insert(
+        pending_cf_weights.end(), cf_weights.begin(), cf_weights.end());
+    if (pending_cf_indices.size() >= kResponseBatchSize) {
+      flush_cf_add();
+    }
+  };
+
+  const auto push_tail = [&](size_t index, double phase) {
+    pending_tail_indices.push_back(index);
+    pending_tail_rows.push_back(normalized_phase_row(phase, 1.0));
+    pending_tail_weights.insert(pending_tail_weights.end(),
+                                voiced_weights.begin(),
+                                voiced_weights.end());
+    if (pending_tail_indices.size() >= kResponseBatchSize) {
+      flush_tail_replace();
+    }
+  };
+
   for (PlanStageOut& stage : stages) {
     const MorphCtl ctl = ctl_of(stage);
     if (stage.symbol == "浊辅音" && stage.key.has_value() &&
@@ -180,7 +288,6 @@ std::optional<RenderOut> render(
 
     const double stage_start = stage.stageFirst;
     const double stage_end = stage.stageEndEx;
-    const double type_gain = 1.0;
     const bool consonant_mode = isConsonantSymbol(stage.symbol, stage.key);
 
     std::optional<bool> high_f0;
@@ -250,9 +357,7 @@ std::optional<RenderOut> render(
                              row_mult,
                              &tail_fade,
                              true);
-        voiced_source[t_index] +=
-            type_gain * vocal_model.sample_at_phase(
-                            phase_at(t_index), voiced_weights.data(), row_mult);
+        push_voiced(t_index, phase_at(t_index), row_mult);
       }
       if (stage.hasCfLane && t >= stage.cfLaneFirst && t < stage.cfLaneEndEx &&
           t_index < total) {
@@ -265,11 +370,12 @@ std::optional<RenderOut> render(
                              toSlot3(clear_end),
                              morph,
                              stage.tractScale);
-        cf_source[t_index] +=
-            fricative_model.sample_at_row(t, cf_weights.data());
+        push_cf(t_index, t);
       }
     }
   }
+  flush_voiced_add();
+  flush_cf_add();
 
   for (const PlanStageOut& stage : stages) {
     if (!stage.hasVoicedLane || !stage.hasLeftSlots) {
@@ -303,10 +409,10 @@ std::optional<RenderOut> render(
                            1.0,
                            nullptr,
                            true);
-      voiced_source[t_index] = vocal_model.sample_at_phase(
-          phase_at(t_index), voiced_weights.data(), 1.0);
+      push_tail(t_index, phase_at(t_index));
     }
   }
+  flush_tail_replace();
 
   std::vector<double> norm_mask(total, 0.0);
   for (size_t i = 0; i < total; i++) {

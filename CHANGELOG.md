@@ -30,6 +30,9 @@
 - Added the HTTP daemon (`GET /v1/health`, `POST /v1/synthesize`), Bearer-token
   authentication, loopback-by-default binding checks, and the lightweight
   `--client` standard-request forwarder.
+- Render now collects vocal/fricative response requests into batches evaluated
+  through the Insight7-backed `CompactTimbreModel`; the daemon loads model
+  replicas per selected device and distributes requests across devices.
 - Compact timbre model files store the coefficient dtype as a readable name
   (`float32`/`float64`); validation errors report actual and supported values.
   Added `AGENTS.md` with the project's friendly-error standard.
