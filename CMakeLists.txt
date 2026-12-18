@@ -10,6 +10,14 @@ if(MSVC)
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
 endif()
 
+function(supercharm_enable_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+endfunction()
+
 option(SUPERCHARM_BUILD_TESTS "Build SuperCharm tests" ON)
 
 set(SUPERCHARM_ASSET_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/assets/manifest.json"
@@ -42,6 +50,7 @@ add_subdirectory("${SUPERCHARM_INSIGHT7_DIR}" "${CMAKE_BINARY_DIR}/insight7" EXC
 add_library(supercharm_core STATIC src/core/version.cpp)
 target_include_directories(supercharm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
+supercharm_enable_warnings(supercharm_core)
 
 if(SUPERCHARM_BUILD_TESTS)
   enable_testing()
