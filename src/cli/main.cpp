@@ -69,6 +69,7 @@ struct CliOptions {
   std::string fricative_model_path;
   std::string output_path;
   int scheduler_window_ms = 2;
+  int idle_exit_seconds = 0;
   bool resampler_only = false;
   std::vector<std::string> positional;
 };
@@ -104,6 +105,8 @@ void print_usage(std::ostream& out) {
          "(default 2)\n"
       << "  --resampler-only             Daemon mode without synthesis "
          "voicebanks (resampler endpoint only)\n"
+      << "  --idle-exit-seconds <n>      Exit daemon after n idle seconds "
+         "(0 disables, default 0)\n"
       << "  --auth-token-file <path>     Read a remote authentication token "
          "from a file\n"
       << "  --allow-insecure-remote      Allow plain HTTP on a non-loopback "
@@ -217,6 +220,23 @@ CliOptions parse_args(int argc, char** argv) {
       options.manifest = require_value(argc, argv, i, arg);
     } else if (arg == "--resampler-only") {
       options.resampler_only = true;
+    } else if (arg == "--idle-exit-seconds") {
+      const std::string value = require_value(argc, argv, i, arg);
+      size_t consumed = 0;
+      int seconds = 0;
+      try {
+        seconds = std::stoi(value, &consumed);
+      } catch (const std::exception&) {
+        throw std::invalid_argument(
+            "invalid --idle-exit-seconds value \"" + value +
+            "\"; expected an integer in the range 0-86400");
+      }
+      if (consumed != value.size() || seconds < 0 || seconds > 86400) {
+        throw std::invalid_argument(
+            "invalid --idle-exit-seconds value \"" + value +
+            "\"; expected an integer in the range 0-86400");
+      }
+      options.idle_exit_seconds = seconds;
     } else if (!arg.empty() && arg.rfind("--", 0) == 0) {
       throw std::invalid_argument("unknown option: " + arg);
     } else {
@@ -497,7 +517,8 @@ bool spawn_detached_resampler_daemon(const std::string& host,
   const std::string port_text = std::to_string(port);
 #ifdef _WIN32
   std::string command_line = "\"" + exe +
-                             "\" --backend-daemon --resampler-only --host " +
+                             "\" --backend-daemon --resampler-only "
+                             "--idle-exit-seconds 300 --host " +
                              host + " --port " + port_text;
   std::vector<char> mutable_command(command_line.begin(), command_line.end());
   mutable_command.push_back('\0');
@@ -570,6 +591,8 @@ bool spawn_detached_resampler_daemon(const std::string& host,
           exe.c_str(),
           "--backend-daemon",
           "--resampler-only",
+          "--idle-exit-seconds",
+          "300",
           "--host",
           host.c_str(),
           "--port",
@@ -999,6 +1022,22 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
   }
 }
 
+void stop_daemon_workers(const std::shared_ptr<DaemonState>& state) {
+  state->stop.store(true);
+  state->schedule_cv.notify_all();
+  for (const auto& device : state->devices) {
+    device->cv.notify_all();
+  }
+  if (state->scheduler_thread.joinable()) {
+    state->scheduler_thread.join();
+  }
+  for (const auto& device : state->devices) {
+    if (device->worker.joinable()) {
+      device->worker.join();
+    }
+  }
+}
+
 std::string json_error_body(const std::string& message) {
   std::string escaped;
   for (char c : message) {
@@ -1320,13 +1359,16 @@ int run_daemon(const CliOptions& options) {
   server_options.use_tls = options.use_tls;
   server_options.tls_cert = options.tls_cert;
   server_options.tls_key = options.tls_key;
+  server_options.idle_timeout_seconds = options.idle_exit_seconds;
   std::string error;
-  if (!supercharm::net::run_http_server(
-          server_options,
-          [state](const supercharm::net::HttpRequest& request) {
-            return daemon_handler(state, request);
-          },
-          &error)) {
+  const bool served = supercharm::net::run_http_server(
+      server_options,
+      [state](const supercharm::net::HttpRequest& request) {
+        return daemon_handler(state, request);
+      },
+      &error);
+  stop_daemon_workers(state);
+  if (!served) {
     std::cerr << "error: " << error << "\n";
     return 1;
   }

@@ -29,6 +29,7 @@ struct HttpServerOptions {
   bool use_tls = false;
   std::string tls_cert;
   std::string tls_key;
+  int idle_timeout_seconds = 0;
 };
 
 using HttpHandler = std::function<HttpServerResponse(const HttpRequest&)>;

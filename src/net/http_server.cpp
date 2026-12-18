@@ -1,11 +1,14 @@
 ﻿#include "supercharm/net/http_server.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -43,6 +46,30 @@ constexpr SocketHandle kInvalidSocket = -1;
 void close_socket(SocketHandle socket) { close(socket); }
 int last_socket_error() { return errno; }
 #endif
+
+int64_t now_milliseconds() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+struct ConnectionActivity {
+  explicit ConnectionActivity(
+      std::shared_ptr<std::atomic<int>> active_connections,
+      std::shared_ptr<std::atomic<int64_t>> last_activity)
+      : active_connections_(std::move(active_connections)),
+        last_activity_(std::move(last_activity)) {}
+  ConnectionActivity(const ConnectionActivity&) = delete;
+  ConnectionActivity& operator=(const ConnectionActivity&) = delete;
+  ~ConnectionActivity() {
+    active_connections_->fetch_sub(1);
+    last_activity_->store(now_milliseconds());
+  }
+
+ private:
+  std::shared_ptr<std::atomic<int>> active_connections_;
+  std::shared_ptr<std::atomic<int64_t>> last_activity_;
+};
 
 #ifdef SUPERCHARM_HAS_OPENSSL
 std::string openssl_error_text(const char* fallback) {
@@ -533,7 +560,52 @@ bool run_http_server(const HttpServerOptions& options,
     return false;
   }
 
+  auto last_activity =
+      std::make_shared<std::atomic<int64_t>>(now_milliseconds());
+  auto active_connections = std::make_shared<std::atomic<int>>(0);
   for (;;) {
+    if (options.idle_timeout_seconds > 0 && active_connections->load() == 0 &&
+        now_milliseconds() - last_activity->load() >=
+            static_cast<int64_t>(options.idle_timeout_seconds) * 1000) {
+      close_socket(server);
+#ifdef SUPERCHARM_HAS_OPENSSL
+      if (tls_ctx != nullptr) {
+        SSL_CTX_free(tls_ctx);
+      }
+#endif
+      return true;
+    }
+    fd_set read_fds;
+    FD_ZERO(&read_fds);
+    FD_SET(server, &read_fds);
+    timeval timeout{};
+    timeout.tv_sec = 0;
+    timeout.tv_usec = 500 * 1000;
+#ifdef _WIN32
+    const int ready = ::select(0, &read_fds, nullptr, nullptr, &timeout);
+#else
+    const int ready =
+        ::select(server + 1, &read_fds, nullptr, nullptr, &timeout);
+#endif
+    if (ready < 0) {
+      if (last_socket_error() == EINTR) {
+        continue;
+      }
+      if (error) {
+        *error = "HTTP select failed (socket error " +
+                 std::to_string(last_socket_error()) + ")";
+      }
+      close_socket(server);
+#ifdef SUPERCHARM_HAS_OPENSSL
+      if (tls_ctx != nullptr) {
+        SSL_CTX_free(tls_ctx);
+      }
+#endif
+      return false;
+    }
+    if (ready == 0) {
+      continue;
+    }
     SocketHandle client = kInvalidSocket;
     sockaddr_storage address{};
 #ifdef _WIN32
@@ -556,10 +628,15 @@ bool run_http_server(const HttpServerOptions& options,
 #endif
       return false;
     }
+    last_activity->store(now_milliseconds());
+    active_connections->fetch_add(1);
     std::thread([client,
                  handler,
                  max_body = options.max_body_bytes,
-                 tls_ctx]() {
+                 tls_ctx,
+                 last_activity,
+                 active_connections]() {
+      ConnectionActivity activity(active_connections, last_activity);
       ServerConnection connection(client);
 #ifdef SUPERCHARM_HAS_OPENSSL
       if (tls_ctx != nullptr) {

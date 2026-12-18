@@ -72,8 +72,9 @@ or engine modules. It reads the input WAV, sends a
 `supercharm-resampler-request-v1` JSON payload to `POST /v1/resample`, and
 writes the returned WAV to `<output.wav>`. When the target is loopback plain
 HTTP and no daemon is listening, the client automatically starts a detached
-same-executable daemon with `--resampler-only` (stdio redirected away from
-the caller) and retries the request.
+same-executable daemon with `--resampler-only --idle-exit-seconds 300` (stdio
+redirected away from the caller) and retries the request; the auto-started
+daemon exits after five minutes without connections.
 
 `--host` defaults to `127.0.0.1`; `--port` defaults to `8693`. Pass `--tls`
 for HTTPS, and pass the token through `--auth-token-file <path>` or
@@ -107,7 +108,8 @@ Requests are queued and dispatched through a short configurable batching
 window (`--scheduler-window-ms`, default `2` ms) to per-device worker threads;
 each device processes its queue serially while devices run in parallel.
 Requests are routed to the least-loaded device using estimated note/stage
-workload.
+workload. `--idle-exit-seconds <n>` exits the daemon cleanly after `n` seconds
+with no active connections (default `0` disables idle exit).
 
 Non-loopback binds require an authentication token. Built-in TLS is enabled
 with `--tls --tls-cert <cert.pem> --tls-key <key.pem>`. Plain HTTP on a

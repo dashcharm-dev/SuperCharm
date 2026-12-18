@@ -155,6 +155,7 @@ def start_daemon(
     env: dict[str, str],
     cert: Path | None = None,
     key: Path | None = None,
+    extra_args: list[str] | None = None,
 ) -> subprocess.Popen[bytes]:
     command = [
         str(exe),
@@ -167,6 +168,8 @@ def start_daemon(
         "--device",
         "cpu:0",
     ]
+    if extra_args:
+        command += extra_args
     if cert is not None and key is not None:
         command += ["--tls", "--tls-cert", str(cert), "--tls-key", str(key)]
     process = subprocess.Popen(
@@ -303,6 +306,20 @@ def main() -> int:
                     raise RuntimeError("auto-start output differs from one-shot output")
             finally:
                 kill_autostarted_daemon(auto_port)
+
+        idle_port = free_port()
+        idle_daemon = start_daemon(
+            exe, idle_port, env, extra_args=["--idle-exit-seconds", "1"]
+        )
+        try:
+            try:
+                idle_exit_code = idle_daemon.wait(timeout=5)
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError("daemon did not exit after idle timeout") from error
+            if idle_exit_code != 0:
+                raise RuntimeError(f"idle daemon exited with code {idle_exit_code}")
+        finally:
+            stop_daemon(idle_daemon)
         print("daemon integration tests passed")
     return 0
 

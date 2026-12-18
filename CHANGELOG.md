@@ -54,8 +54,10 @@
   for loopback resampler clients when no daemon is listening.
 - Added `daemon_integration_test` (registered with CTest when Python 3 is
   available) covering one-shot resampler vs HTTP/HTTPS client parity,
-  Bearer-auth health checks, resampler-only synthesis rejection, and POSIX
-  client auto-start.
+  Bearer-auth health checks, resampler-only synthesis rejection, idle exit,
+  and POSIX client auto-start.
+- Added `--idle-exit-seconds` for clean daemon shutdown after inactivity;
+  auto-started resampler daemons use a 300-second idle timeout.
 - Added built-in OpenSSL HTTPS for daemon and clients (`--tls`,
   `--tls-cert`, `--tls-key`) with Bearer auth support.
 - Reworked daemon scheduling into a request queue with configurable batching
