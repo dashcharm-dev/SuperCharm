@@ -22,13 +22,16 @@ Backend requests are accepted only as:
 
 ```text
 SuperCharm.exe --synthesize --voicebank <dir> \
-  --vocal-model <vocal.sctm> --fricative-model <fricative.sctm> \
+  --vocal-model <vocal.bin> --fricative-model <fricative.bin> \
   --output <out.wav | ->
 ```
 
 Reads one `supercharm-synthesis-request-v1` JSON payload from standard input
 (see [standard-request.md](standard-request.md)) and writes a 16 kHz mono
-16-bit PCM WAV. `--output -` writes binary WAV data to stdout.
+16-bit PCM WAV. `--output -` writes binary WAV data to stdout. The model paths
+point to the original Dashichang acceleration matrices; matrix dimensions are
+read from `<voicebank-dir>/voicebank.json` when present (otherwise the standard
+64000×1000 vocal / 11772×1000 fricative dimensions are assumed).
 
 `--voicebank-manifest <path>` can be used instead of the three single-bank
 flags to select a named bank from a JSON manifest (see below).
@@ -95,7 +98,7 @@ Insight7 or load voicebanks/models.
 
 ```text
 SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto \
-  --voicebank <dir> --vocal-model <vocal.sctm> --fricative-model <fricative.sctm>
+  --voicebank <dir> --vocal-model <vocal.bin> --fricative-model <fricative.bin>
 ```
 
 Loads Insight7 and shared models once and serves `GET /v1/health`,
@@ -135,8 +138,8 @@ SuperCharm.exe --backend-daemon --voicebank-manifest <voices.json> ...
     {
       "name": "zhaolei",
       "voicebank": "assets/voicebank/zhaolei",
-      "vocal_model": "assets/models/zhaolei-vocal.sctm",
-      "fricative_model": "assets/models/zhaolei-fricative.sctm"
+      "vocal_model": "assets/models/zhaolei-vocal-acceleration-1000.bin",
+      "fricative_model": "assets/models/clear-fricative-acceleration-1000.bin"
     }
   ]
 }

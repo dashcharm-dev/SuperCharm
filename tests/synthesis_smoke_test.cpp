@@ -3,8 +3,8 @@
 #include <string>
 
 #include "insight/init.h"
+#include "supercharm/engine/acceleration_matrix.h"
 #include "supercharm/engine/assets.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/synthesis.h"
 
 int main(int argc, char** argv) {
@@ -41,10 +41,16 @@ int main(int argc, char** argv) {
       return 1;
     }
 
-    const auto vocal_model =
-        supercharm::engine::CompactTimbreModel::load(argv[2], ins::CPUPlace());
-    const auto fricative_model =
-        supercharm::engine::CompactTimbreModel::load(argv[3], ins::CPUPlace());
+    const auto matrices =
+        supercharm::engine::load_voicebank_acceleration_matrices(
+            argv[1], argv[2], argv[3]);
+    if (!matrices.vocal.has_value() || !matrices.fricative.has_value()) {
+      std::cerr << "failed to load acceleration matrices: " << matrices.error
+                << "\n";
+      return 1;
+    }
+    const auto& vocal_model = *matrices.vocal;
+    const auto& fricative_model = *matrices.fricative;
 
     supercharm::engine::SynthesisRequest request;
     supercharm::engine::SynthNote note;

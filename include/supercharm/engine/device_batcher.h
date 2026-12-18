@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-#include "supercharm/engine/compact_timbre_model.h"
+#include "supercharm/engine/acceleration_matrix.h"
 
 namespace supercharm::engine {
 
@@ -21,7 +21,7 @@ class DeviceBatcher {
   DeviceBatcher(const DeviceBatcher&) = delete;
   DeviceBatcher& operator=(const DeviceBatcher&) = delete;
 
-  std::vector<double> evaluate(const CompactTimbreModel& model,
+  std::vector<double> evaluate(const AccelerationMatrix& model,
                                std::vector<double> rows,
                                std::vector<double> weights);
 
@@ -29,7 +29,7 @@ class DeviceBatcher {
 
  private:
   struct Task {
-    const CompactTimbreModel* model = nullptr;
+    const AccelerationMatrix* model = nullptr;
     std::vector<double> rows;
     std::vector<double> weights;
     std::vector<double> result;

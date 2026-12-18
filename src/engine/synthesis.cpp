@@ -161,8 +161,8 @@ std::optional<std::vector<double>> render_voice(
     const std::vector<ExpandStage>& stage_records,
     double total,
     const PitchEvaluator& pitch,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const AccelerationMatrix& vocal_model,
+    const AccelerationMatrix& fricative_model,
     std::string* error,
     const TimbreResponseEvaluator* evaluator) {
   const auto fail = [&](std::string message) {
@@ -397,8 +397,8 @@ std::optional<std::vector<double>> render_voice(
 std::optional<SynthesisResult> synthesize(
     const SynthesisRequest& request,
     const VoicebankAssets& voicebank,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const AccelerationMatrix& vocal_model,
+    const AccelerationMatrix& fricative_model,
     std::string* error,
     const TimbreResponseEvaluator* evaluator) {
   const auto fail = [&](std::string message) {

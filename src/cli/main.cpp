@@ -32,8 +32,8 @@
 
 #include "insight/init.h"
 #include "supercharm/core/version.h"
+#include "supercharm/engine/acceleration_matrix.h"
 #include "supercharm/engine/assets.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/device_batcher.h"
 #include "supercharm/engine/device_selection.h"
 #include "supercharm/engine/json.h"
@@ -711,17 +711,18 @@ int run_synthesize(const CliOptions& options) {
     std::cerr << "error: " << voicebank.error << "\n";
     return 1;
   }
-  const auto selected_devices =
-      supercharm::engine::select_devices(options.device);
-  const ins::Place place =
-      selected_devices.empty() ? ins::CPUPlace(0) : selected_devices.front();
-  const auto vocal_model = supercharm::engine::CompactTimbreModel::load(
-      bank.vocal_model_path, place);
-  const auto fricative_model = supercharm::engine::CompactTimbreModel::load(
-      bank.fricative_model_path, place);
+  auto matrices = supercharm::engine::load_voicebank_acceleration_matrices(
+      bank.voicebank_dir, bank.vocal_model_path, bank.fricative_model_path);
+  if (!matrices.vocal.has_value() || !matrices.fricative.has_value()) {
+    std::cerr << "error: " << matrices.error << "\n";
+    return 1;
+  }
 
-  auto result = supercharm::engine::synthesize(
-      *request, *voicebank.assets, vocal_model, fricative_model, &error);
+  auto result = supercharm::engine::synthesize(*request,
+                                               *voicebank.assets,
+                                               *matrices.vocal,
+                                               *matrices.fricative,
+                                               &error);
   if (!result.has_value()) {
     std::cerr << "error: " << error << "\n";
     return 1;
@@ -908,6 +909,9 @@ bool is_loopback_host(const std::string& host) {
 struct DaemonBank {
   std::string name;
   supercharm::engine::VoicebankAssets voicebank;
+  std::shared_ptr<const supercharm::engine::AccelerationMatrix> vocal_matrix;
+  std::shared_ptr<const supercharm::engine::AccelerationMatrix>
+      fricative_matrix;
 };
 
 struct DaemonJob {
@@ -923,10 +927,6 @@ struct DaemonJob {
 
 struct DaemonDevice {
   ins::Place place;
-  std::vector<std::shared_ptr<const supercharm::engine::CompactTimbreModel>>
-      vocal_models;
-  std::vector<std::shared_ptr<const supercharm::engine::CompactTimbreModel>>
-      fricative_models;
   std::mutex mutex;
   std::condition_variable cv;
   std::deque<std::shared_ptr<DaemonJob>> queue;
@@ -1014,7 +1014,7 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
     DaemonDevice* device = device_ptr.get();
     auto* batcher = device->batcher.get();
     supercharm::engine::TimbreResponseEvaluator evaluator =
-        [batcher](const supercharm::engine::CompactTimbreModel& model,
+        [batcher](const supercharm::engine::AccelerationMatrix& model,
                   std::vector<double> rows,
                   std::vector<double> weights) {
           return batcher->evaluate(model, std::move(rows), std::move(weights));
@@ -1042,13 +1042,12 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
           std::string error;
           try {
             const auto& bank = state->banks[job->bank_index];
-            result = supercharm::engine::synthesize(
-                job->request,
-                bank.voicebank,
-                *device->vocal_models[job->bank_index],
-                *device->fricative_models[job->bank_index],
-                &error,
-                &evaluator);
+            result = supercharm::engine::synthesize(job->request,
+                                                    bank.voicebank,
+                                                    *bank.vocal_matrix,
+                                                    *bank.fricative_matrix,
+                                                    &error,
+                                                    &evaluator);
           } catch (const std::exception& exception) {
             error = exception.what();
           } catch (...) {
@@ -1373,24 +1372,29 @@ int run_daemon(const CliOptions& options) {
                 << "\": " << voicebank.error << "\n";
       return 1;
     }
+    auto matrices = supercharm::engine::load_voicebank_acceleration_matrices(
+        config.voicebank_dir,
+        config.vocal_model_path,
+        config.fricative_model_path);
+    if (!matrices.vocal.has_value() || !matrices.fricative.has_value()) {
+      std::cerr << "error: voicebank \"" << config.name
+                << "\": " << matrices.error << "\n";
+      return 1;
+    }
     DaemonBank bank;
     bank.name = config.name;
     bank.voicebank = std::move(*voicebank.assets);
+    bank.vocal_matrix =
+        std::make_shared<supercharm::engine::AccelerationMatrix>(
+            std::move(*matrices.vocal));
+    bank.fricative_matrix =
+        std::make_shared<supercharm::engine::AccelerationMatrix>(
+            std::move(*matrices.fricative));
     state->banks.push_back(std::move(bank));
   }
   for (const ins::Place& place : devices) {
     auto device = std::make_unique<DaemonDevice>();
     device->place = place;
-    for (const auto& config : bank_configs) {
-      device->vocal_models.push_back(
-          std::make_shared<supercharm::engine::CompactTimbreModel>(
-              supercharm::engine::CompactTimbreModel::load(
-                  config.vocal_model_path, place)));
-      device->fricative_models.push_back(
-          std::make_shared<supercharm::engine::CompactTimbreModel>(
-              supercharm::engine::CompactTimbreModel::load(
-                  config.fricative_model_path, place)));
-    }
     device->batcher = std::make_unique<supercharm::engine::DeviceBatcher>(
         2048, options.micro_batch_window_ms);
     state->devices.push_back(std::move(device));

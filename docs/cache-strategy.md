@@ -1,23 +1,19 @@
 # Cache and Asset Strategy
 
-## No acceleration-matrix files on disk
+## Original acceleration-matrix files
 
-The `main` branch does not ship or cache these files:
+The `original` branch keeps and loads the original acceleration-matrix files
+for faithful baseline behavior:
 
 ```text
-female1-current-vocal-acceleration-1000.bin   # ~512 MB
-clear-fricative-acceleration-1000.bin         # ~94 MB
+female1-current-vocal-acceleration-1000.bin   # ~512 MB, 8-byte header + block-major f64
+clear-fricative-acceleration-1000.bin         # ~94 MB, headerless row-major f64
 ```
 
-The spectral-response layer remains part of synthesis, but it is computed from
-compact timbre parameters during rendering. Small transient buffers may exist
-inside a process; they are never persisted as acceleration-matrix cache files.
-
-The `original` branch keeps the original files for faithful baseline behavior.
-
-`tools/proto/fit_compact_timbre_model.py --binary-out <file.sctm>` exports the
-compact timbre model; see [compact-timbre-model.md](compact-timbre-model.md)
-for the binary layout and evaluator contract.
+Matrix dimensions and block width are read from `voicebank.json`
+(`dsc-voicebank-1`), falling back to the standard Dashichang dimensions when
+the file is absent. The `main` branch replaces these files with compact timbre
+parameters evaluated on demand; see [compact-timbre-model.md](compact-timbre-model.md).
 
 ## Shared assets
 

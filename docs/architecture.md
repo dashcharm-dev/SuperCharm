@@ -36,22 +36,22 @@ f0, phase, envelopes, technique events
 normalization, lane mixing, instrument rows, WAV output
 ```
 
-### Compact timbre response computed on demand
+### Original acceleration-matrix response
 
-The `main` branch does not store precomputed 512 MB / 94 MB acceleration
-matrices on disk. The timbre spectral response is represented by compact
-parameters and evaluated during synthesis.
+The `original` branch is the faithful behavior and data-format baseline. It
+loads the original Dashichang acceleration matrices directly:
 
-The compact representation is intentionally suitable for NumPy and Insight7:
+- the vocal matrix (8-byte header followed by block-major `float64` rows) is
+  read with the dimensions in `voicebank.json` (`vocalAccelerationRowCount`,
+  `vocalAccelerationBandCount`, `vocalAccelerationBlockWidth`,
+  `vocalAccelerationReferenceFundamentalHz`);
+- the headerless row-major clear-fricative matrix is read using
+  `clearFricativeAccelerationRowCount` / `clearFricativeAccelerationBandCount`;
+- voiced and fricative responses are evaluated by linear row interpolation
+  against the filled band weights, preserving the original matrix semantics.
 
-- phase/band evaluation is expressed as batched elementwise operations and
-  reductions;
-- multiple sequences can share one tensor batch;
-- no per-sample recursive filter state is required by the response layer.
-
-The prototype used to validate the model lives in
-`tools/proto/fit_compact_timbre_model.py`. The original acceleration-matrix
-files remain available in the `original` branch as the behavioral baseline.
+The `main` branch replaces these disk matrices with compact timbre parameters
+evaluated on demand through Insight7.
 
 ## Execution and scheduling
 

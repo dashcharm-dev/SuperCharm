@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "supercharm/engine/acceleration_matrix.h"
 #include "supercharm/engine/assets.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/render.h"
 #include "supercharm/engine/spectral_parameters.h"
 
@@ -98,8 +98,8 @@ struct SynthesisResult {
 std::optional<SynthesisResult> synthesize(
     const SynthesisRequest& request,
     const VoicebankAssets& voicebank,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const AccelerationMatrix& vocal_model,
+    const AccelerationMatrix& fricative_model,
     std::string* error = nullptr,
     const TimbreResponseEvaluator* evaluator = nullptr);
 

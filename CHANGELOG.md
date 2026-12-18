@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `original` branch: added the faithful acceleration-matrix baseline
+  (`AccelerationMatrix` loads original vocal/clear-fricative `.bin` matrices
+  with dimensions from `voicebank.json` and evaluates linear row-interpolated
+  responses), replacing the compact on-demand timbre model on this branch.
 - Initialized the backend-only SuperCharm repository with `original` and `main`
   branch conventions.
 - Added architecture, CLI, asset-cache, and branch-edition documentation.

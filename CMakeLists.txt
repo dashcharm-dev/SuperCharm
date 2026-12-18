@@ -114,9 +114,9 @@ add_library(
   supercharm_core STATIC
   src/core/base64.cpp
   src/core/version.cpp
+  src/engine/acceleration_matrix.cpp
   src/engine/assets.cpp
   src/engine/buildplan.cpp
-  src/engine/compact_timbre_model.cpp
   src/engine/device_batcher.cpp
   src/engine/device_selection.cpp
   src/engine/envelope.cpp
@@ -177,11 +177,11 @@ if(SUPERCHARM_BUILD_TESTS)
   FetchContent_MakeAvailable(googletest)
   include(GoogleTest)
   enable_testing()
-  add_executable(compact_timbre_model_test tests/compact_timbre_model_test.cpp)
-  target_link_libraries(compact_timbre_model_test PRIVATE supercharm_core
-                                                          GTest::gtest_main)
-  supercharm_enable_warnings(compact_timbre_model_test)
-  gtest_discover_tests(compact_timbre_model_test DISCOVERY_MODE PRE_TEST)
+  add_executable(acceleration_matrix_test tests/acceleration_matrix_test.cpp)
+  target_link_libraries(acceleration_matrix_test PRIVATE supercharm_core
+                                                         GTest::gtest_main)
+  supercharm_enable_warnings(acceleration_matrix_test)
+  gtest_discover_tests(acceleration_matrix_test DISCOVERY_MODE PRE_TEST)
   add_executable(resampler_test tests/resampler_test.cpp)
   target_link_libraries(resampler_test PRIVATE supercharm_core
                                                GTest::gtest_main)
@@ -212,7 +212,7 @@ endif()
 
 set(_supercharm_runtime_targets SuperCharm)
 if(SUPERCHARM_BUILD_TESTS)
-  list(APPEND _supercharm_runtime_targets compact_timbre_model_test
+  list(APPEND _supercharm_runtime_targets acceleration_matrix_test
        resampler_test device_batcher_test synthesis_smoke_test)
 endif()
 

@@ -7,8 +7,11 @@ converts a project into `supercharm-synthesis-request-v1`.
 ## Transport
 
 - One-shot: `SuperCharm.exe --synthesize --voicebank <dir> --vocal-model
-  <vocal.sctm> --fricative-model <fricative.sctm> --output <out.wav | ->` reads
-  one JSON request from stdin and writes a 16-bit mono WAV at 16 kHz.
+  <vocal.bin> --fricative-model <fricative.bin> --output <out.wav | ->` reads
+  one JSON request from stdin and writes a 16-bit mono WAV at 16 kHz. The
+  model files are the original acceleration matrices described by
+  `voicebank.json` (8-byte header + block-major vocal matrix, headerless
+  row-major clear-fricative matrix).
 - Daemon: the resident HTTP daemon accepts the same JSON body on
   `POST /v1/synthesize` and returns `audio/wav` plus
   `X-SuperCharm-Sample-Rate` and `X-SuperCharm-Samples` headers. Errors are
