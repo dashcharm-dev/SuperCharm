@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(SuperCharm VERSION 0.1.0 LANGUAGES CXX)
+project(
+  SuperCharm
+  VERSION 0.1.0
+  LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,35 +22,84 @@ function(supercharm_enable_warnings target)
 endfunction()
 
 option(SUPERCHARM_BUILD_TESTS "Build SuperCharm tests" ON)
+option(SUPERCHARM_ENABLE_CUDA
+       "Enable the Insight7 CUDA backend when a CUDA toolkit is available" ON)
 
-set(SUPERCHARM_ASSET_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/assets/manifest.json"
+set(SUPERCHARM_ASSET_MANIFEST
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/manifest.json"
     CACHE FILEPATH "Asset manifest path")
-set(SUPERCHARM_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/cache"
+set(SUPERCHARM_ASSETS_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/cache"
     CACHE PATH "Local asset cache directory")
-set(SUPERCHARM_AI_STUDIO_REPO ""
-    CACHE STRING "AI Studio dataset git repository URL; empty disables fetching")
+set(SUPERCHARM_AI_STUDIO_REPO
+    ""
+    CACHE STRING
+          "AI Studio dataset git repository URL; empty disables fetching")
 
 include(cmake/EnsureAssets.cmake)
 
-set(SUPERCHARM_INSIGHT7_DIR "" CACHE PATH "Path to the Insight7 source checkout")
+set(SUPERCHARM_INSIGHT7_DIR
+    ""
+    CACHE PATH "Path to the Insight7 source checkout")
 if(NOT SUPERCHARM_INSIGHT7_DIR AND DEFINED ENV{INSIGHT7_ROOT})
   set(SUPERCHARM_INSIGHT7_DIR "$ENV{INSIGHT7_ROOT}")
 elseif(NOT SUPERCHARM_INSIGHT7_DIR
-       AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Insight7/CMakeLists.txt")
-  set(SUPERCHARM_INSIGHT7_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Insight7")
+       AND EXISTS
+           "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Insight7/CMakeLists.txt")
+  set(SUPERCHARM_INSIGHT7_DIR
+      "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Insight7")
 endif()
 if(NOT EXISTS "${SUPERCHARM_INSIGHT7_DIR}/CMakeLists.txt")
-  message(FATAL_ERROR
-    "Insight7 is a required dependency. Set SUPERCHARM_INSIGHT7_DIR to an Insight7 checkout.")
+  message(
+    FATAL_ERROR
+      "Insight7 is a required dependency. Set SUPERCHARM_INSIGHT7_DIR to an Insight7 checkout."
+  )
 endif()
 
-set(INSIGHT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(INSIGHT_BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
-set(INSIGHT_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
-set(INSIGHT_USE_MATPLOT OFF CACHE BOOL "" FORCE)
-add_subdirectory("${SUPERCHARM_INSIGHT7_DIR}" "${CMAKE_BINARY_DIR}/insight7" EXCLUDE_FROM_ALL)
+set(INSIGHT_BUILD_TESTS
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_BUILD_BINDINGS
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_BUILD_DEMOS
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_USE_MATPLOT
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_USE_OPENBLAS
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_USE_FFTW3
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_USE_SNDFILE
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_WITH_ROCM
+    OFF
+    CACHE BOOL "" FORCE)
+set(INSIGHT_WITH_SDAA
+    OFF
+    CACHE STRING "" FORCE)
+set(INSIGHT_WITH_IXUCA
+    OFF
+    CACHE STRING "" FORCE)
+if(SUPERCHARM_ENABLE_CUDA)
+  set(INSIGHT_WITH_CUDA
+      ON
+      CACHE BOOL "" FORCE)
+else()
+  set(INSIGHT_WITH_CUDA
+      OFF
+      CACHE BOOL "" FORCE)
+endif()
+add_subdirectory("${SUPERCHARM_INSIGHT7_DIR}" "${CMAKE_BINARY_DIR}/insight7"
+                 EXCLUDE_FROM_ALL)
 
-add_library(supercharm_core STATIC
+add_library(
+  supercharm_core STATIC
   src/core/version.cpp
   src/engine/assets.cpp
   src/engine/buildplan.cpp
@@ -75,7 +127,8 @@ add_library(supercharm_core STATIC
   src/io/wav.cpp
   src/net/http_client.cpp
   src/net/http_server.cpp)
-target_include_directories(supercharm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(supercharm_core
+                           PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
 if(WIN32)
   target_link_libraries(supercharm_core PUBLIC ws2_32)
@@ -87,12 +140,60 @@ target_link_libraries(SuperCharm PRIVATE supercharm_core)
 supercharm_enable_warnings(SuperCharm)
 
 if(SUPERCHARM_BUILD_TESTS)
+  include(FetchContent)
+  set(INSTALL_GTEST
+      OFF
+      CACHE BOOL "" FORCE)
+  set(BUILD_GMOCK
+      OFF
+      CACHE BOOL "" FORCE)
+  set(gtest_force_shared_crt
+      ON
+      CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG v1.15.2
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(googletest)
+  include(GoogleTest)
   enable_testing()
   add_executable(compact_timbre_model_test tests/compact_timbre_model_test.cpp)
-  target_link_libraries(compact_timbre_model_test PRIVATE supercharm_core)
+  target_link_libraries(compact_timbre_model_test PRIVATE supercharm_core
+                                                          GTest::gtest_main)
   supercharm_enable_warnings(compact_timbre_model_test)
-  add_test(NAME compact_timbre_model_test COMMAND compact_timbre_model_test)
+  gtest_discover_tests(compact_timbre_model_test DISCOVERY_MODE PRE_TEST)
   add_executable(synthesis_smoke_test tests/synthesis_smoke_test.cpp)
   target_link_libraries(synthesis_smoke_test PRIVATE supercharm_core)
   supercharm_enable_warnings(synthesis_smoke_test)
+endif()
+
+set(_supercharm_runtime_targets SuperCharm)
+if(SUPERCHARM_BUILD_TESTS)
+  list(APPEND _supercharm_runtime_targets compact_timbre_model_test
+       synthesis_smoke_test)
+endif()
+
+if(TARGET insight_cpu_backend)
+  foreach(_target IN LISTS _supercharm_runtime_targets)
+    add_dependencies(${_target} insight_cpu_backend)
+    add_custom_command(
+      TARGET ${_target}
+      POST_BUILD
+      COMMAND
+        ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:insight_cpu_backend>" "$<TARGET_FILE_DIR:${_target}>")
+  endforeach()
+endif()
+
+if(TARGET insight_cuda_backend)
+  foreach(_target IN LISTS _supercharm_runtime_targets)
+    add_dependencies(${_target} insight_cuda_backend)
+    add_custom_command(
+      TARGET ${_target}
+      POST_BUILD
+      COMMAND
+        ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:insight_cuda_backend>" "$<TARGET_FILE_DIR:${_target}>")
+  endforeach()
 endif()

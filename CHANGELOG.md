@@ -36,3 +36,9 @@
 - Compact timbre model files store the coefficient dtype as a readable name
   (`float32`/`float64`); validation errors report actual and supported values.
   Added `AGENTS.md` with the project's friendly-error standard.
+- Added CUDA backend packaging for `SUPERCHARM_ENABLE_CUDA` (CPU/GPU Insight7
+  backend DLLs are copied beside every runtime/test target), executable-local
+  backend discovery, and `--list-devices` reporting the active GPU backend.
+- Adopted GoogleTest for C++ unit tests and added the CPU GoogleTest CI
+  workflow; `compact_timbre_model_test` now covers synthetic reference
+  evaluation, friendly dtype errors, and optional GPU-vs-CPU device checks.

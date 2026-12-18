@@ -11,8 +11,14 @@
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #include "insight/init.h"
@@ -230,6 +236,28 @@ std::string read_stdin_text() {
                      std::istreambuf_iterator<char>());
 }
 
+void register_executable_backend_dir() {
+#ifdef _WIN32
+  char buffer[MAX_PATH] = {};
+  const DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return;
+  }
+  std::string path(buffer, length);
+#else
+  char buffer[4096] = {};
+  const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+  if (length <= 0) {
+    return;
+  }
+  std::string path(buffer, static_cast<size_t>(length));
+#endif
+  const std::size_t separator = path.find_last_of("\\/");
+  if (separator != std::string::npos) {
+    ins::add_backend_search_path(path.substr(0, separator));
+  }
+}
+
 void write_stdout_binary(const std::string& data,
                          const std::string& description,
                          bool* ok) {
@@ -258,6 +286,7 @@ int run_synthesize(const CliOptions& options) {
   require_option(options.fricative_model_path, "--fricative-model");
   require_option(options.output_path, "--output");
 
+  register_executable_backend_dir();
   ins::init();
   auto voicebank =
       supercharm::engine::loadVoicebankAssetsChecked(options.voicebank_dir);
@@ -535,6 +564,7 @@ int run_daemon(const CliOptions& options) {
     }
   }
 
+  register_executable_backend_dir();
   ins::init();
   const auto devices = supercharm::engine::select_devices(options.device);
   auto state = std::make_shared<DaemonState>();
@@ -592,7 +622,14 @@ int run_daemon(const CliOptions& options) {
 }
 
 void list_devices() {
+  register_executable_backend_dir();
   ins::init();
+  const std::string backend = ins::active_gpu_backend_name();
+  std::cout << "active gpu backend: "
+            << (backend.empty()
+                    ? "none"
+                    : backend + " " + ins::active_gpu_backend_version())
+            << "\n";
   std::cout << "available devices:\n";
   for (const std::string& name : ins::get_available_device_strings()) {
     std::cout << "  " << name;

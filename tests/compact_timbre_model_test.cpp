@@ -1,11 +1,13 @@
-#include <algorithm>
+#include <gtest/gtest.h>
+
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
-#include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,6 +18,14 @@
 namespace {
 
 constexpr double kTwoPi = 6.283185307179586476925286766559;
+
+void ensure_insight_initialized() {
+  static const bool initialized = [] {
+    ins::init();
+    return true;
+  }();
+  (void)initialized;
+}
 
 void write_u32(std::ofstream& stream, uint32_t value) {
   stream.write(reinterpret_cast<const char*>(&value), sizeof(value));
@@ -62,8 +72,11 @@ void write_header(std::ofstream& stream,
 }
 
 std::filesystem::path synthetic_model_path() {
-  const std::filesystem::path path = std::filesystem::temp_directory_path() /
-                                     "supercharm_compact_timbre_test.sctm";
+  return std::filesystem::temp_directory_path() /
+         "supercharm_compact_timbre_test.sctm";
+}
+
+void write_synthetic_model(const std::filesystem::path& path) {
   std::ofstream stream(path, std::ios::binary | std::ios::trunc);
   write_header(stream, 8, 3, 3, 2, 2);
   write_u32(stream, 0);
@@ -78,7 +91,25 @@ std::filesystem::path synthetic_model_path() {
   for (float value : c2) {
     write_f32(stream, value);
   }
-  return path;
+}
+
+std::optional<std::string> read_env(const char* name) {
+#ifdef _WIN32
+  char* value = nullptr;
+  size_t length = 0;
+  if (_dupenv_s(&value, &length, name) != 0 || value == nullptr) {
+    return std::nullopt;
+  }
+  std::string result(value);
+  std::free(value);
+  return result;
+#else
+  const char* value = std::getenv(name);
+  if (value == nullptr) {
+    return std::nullopt;
+  }
+  return std::string(value);
+#endif
 }
 
 double reference_value(const std::vector<double>& phases,
@@ -118,133 +149,139 @@ double reference_value(const std::vector<double>& phases,
   return acc;
 }
 
-void require_close(double actual, double expected, const char* label) {
-  if (std::fabs(actual - expected) > 1e-10) {
-    throw std::runtime_error(std::string(label) +
-                             " mismatch: " + std::to_string(actual) + " vs " +
-                             std::to_string(expected));
+class CompactTimbreModelTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ensure_insight_initialized();
+    model_path_ = synthetic_model_path();
+    write_synthetic_model(model_path_);
+    model_.emplace(supercharm::engine::CompactTimbreModel::load(
+        model_path_.string(), ins::CPUPlace()));
+  }
+
+  void TearDown() override {
+    std::error_code error;
+    std::filesystem::remove(model_path_, error);
+  }
+
+  std::filesystem::path model_path_;
+  std::optional<supercharm::engine::CompactTimbreModel> model_;
+};
+
+TEST_F(CompactTimbreModelTest, SyntheticModelMatchesReference) {
+  const auto& info = model_->info();
+  ASSERT_EQ(info.rows, 8);
+  ASSERT_EQ(info.cols, 3);
+  ASSERT_EQ(info.segments, 2);
+  ASSERT_EQ(info.active_bands, 2);
+
+  const std::vector<double> phases = {0.0, 0.5, 2.0, 12.0, 63.0};
+  std::vector<double> weights;
+  for (size_t i = 0; i < phases.size(); ++i) {
+    weights.push_back(0.5 + 0.1 * static_cast<double>(i));
+    weights.push_back(100.0);
+    weights.push_back(0.25 + 0.05 * static_cast<double>(i));
+  }
+  for (double row_mult : {1.0, 0.0, 2.0}) {
+    const std::vector<double> batch =
+        model_->sample_at_phases(phases, weights, row_mult);
+    for (size_t i = 0; i < phases.size(); ++i) {
+      const double scalar = model_->sample_at_phase(
+          phases[i], weights.data() + i * info.cols, row_mult);
+      const std::vector<double> single_phase = {phases[i]};
+      const std::vector<double> single_weights(
+          weights.begin() + static_cast<std::ptrdiff_t>(i * info.cols),
+          weights.begin() + static_cast<std::ptrdiff_t>((i + 1) * info.cols));
+      const double expected =
+          reference_value(single_phase, single_weights, row_mult);
+      EXPECT_NEAR(batch[i], expected, 1e-10);
+      EXPECT_NEAR(scalar, expected, 1e-10);
+    }
+  }
+}
+
+TEST(CompactTimbreModelErrorTest, RejectsUnsupportedDtypeWithFriendlyMessage) {
+  ensure_insight_initialized();
+  const std::filesystem::path bad_dtype_path =
+      std::filesystem::temp_directory_path() / "supercharm_bad_dtype_test.sctm";
+  {
+    std::ofstream bad_stream(bad_dtype_path,
+                             std::ios::binary | std::ios::trunc);
+    write_header(bad_stream, 8, 3, 3, 2, 2, "float16");
+  }
+  bool rejected = false;
+  try {
+    (void)supercharm::engine::CompactTimbreModel::load(bad_dtype_path.string(),
+                                                       ins::CPUPlace());
+  } catch (const std::runtime_error& error) {
+    rejected = true;
+    const std::string message = error.what();
+    EXPECT_NE(message.find("got \"float16\""), std::string::npos) << message;
+    EXPECT_NE(message.find("supported dtypes: float32, float64"),
+              std::string::npos)
+        << message;
+  }
+  std::error_code error;
+  std::filesystem::remove(bad_dtype_path, error);
+  EXPECT_TRUE(rejected);
+}
+
+TEST(CompactTimbreModelDeviceTest, DeviceMatchesCpuWithModelFromEnv) {
+  const auto model_env = read_env("SUPERCHARM_TIMBRE_MODEL");
+  const auto device_env = read_env("SUPERCHARM_TIMBRE_DEVICE");
+  if (!model_env.has_value() || !device_env.has_value()) {
+    GTEST_SKIP()
+        << "set SUPERCHARM_TIMBRE_MODEL and SUPERCHARM_TIMBRE_DEVICE=gpu:0 "
+           "to compare device evaluation against CPU";
+  }
+  ensure_insight_initialized();
+  const std::string& device = *device_env;
+  ins::Place place = ins::CPUPlace(0);
+  if (device == "gpu:0") {
+    place = ins::Place(ins::DeviceKind::GPU, 0);
+  } else if (device != "cpu:0") {
+    FAIL() << "unsupported test device \"" << device
+           << "\"; supported: cpu:0, gpu:0";
+  }
+
+  const auto cpu_model = supercharm::engine::CompactTimbreModel::load(
+      *model_env, ins::CPUPlace(0));
+  const auto other_model =
+      supercharm::engine::CompactTimbreModel::load(*model_env, place);
+  const auto& info = cpu_model.info();
+  const size_t probe_count = 9;
+  std::vector<double> phases(probe_count);
+  std::vector<double> weights(probe_count * static_cast<size_t>(info.cols));
+  for (size_t i = 0; i < probe_count; ++i) {
+    phases[i] = -3.0 + 7.3 * static_cast<double>(i);
+    for (int64_t b = 0; b < info.cols; ++b) {
+      weights[i * static_cast<size_t>(info.cols) + static_cast<size_t>(b)] =
+          static_cast<double>((i * 37 + static_cast<size_t>(b) * 11) % 97) /
+          97.0;
+    }
+  }
+
+  const std::vector<double> cpu_values =
+      cpu_model.sample_at_phases(phases, weights, 1.0);
+  const std::vector<double> other_values =
+      other_model.sample_at_phases(phases, weights, 1.0);
+  ASSERT_EQ(cpu_values.size(), other_values.size());
+  for (size_t i = 0; i < cpu_values.size(); ++i) {
+    EXPECT_NEAR(cpu_values[i], other_values[i], 1e-9)
+        << "phase sample index " << i;
+  }
+
+  std::vector<double> rows(probe_count);
+  for (size_t i = 0; i < probe_count; ++i) {
+    rows[i] = static_cast<double>(i) * 1234.5;
+  }
+  const std::vector<double> cpu_rows = cpu_model.sample_at_rows(rows, weights);
+  const std::vector<double> other_rows =
+      other_model.sample_at_rows(rows, weights);
+  ASSERT_EQ(cpu_rows.size(), other_rows.size());
+  for (size_t i = 0; i < cpu_rows.size(); ++i) {
+    EXPECT_NEAR(cpu_rows[i], other_rows[i], 1e-9) << "row sample index " << i;
   }
 }
 
 }  // namespace
-
-int main(int argc, char** argv) {
-  try {
-    ins::init();
-    std::filesystem::path model_path;
-    bool remove_after = false;
-    if (argc > 1) {
-      model_path = argv[1];
-    } else {
-      model_path = synthetic_model_path();
-      remove_after = true;
-    }
-
-    const supercharm::engine::CompactTimbreModel model =
-        supercharm::engine::CompactTimbreModel::load(model_path.string(),
-                                                     ins::CPUPlace());
-    const auto& info = model.info();
-    if (argc > 1) {
-      std::cout << "loaded " << model_path.string() << ": rows=" << info.rows
-                << " cols=" << info.cols << " segments=" << info.segments
-                << " active_bands=" << info.active_bands
-                << " rms_rel=" << info.rms_rel << "\n";
-      const size_t probe_count = 9;
-      std::vector<double> phases(probe_count);
-      for (size_t i = 0; i < probe_count; ++i) {
-        phases[i] = -3.0 + 7.3 * static_cast<double>(i);
-      }
-      std::vector<double> weights(probe_count * static_cast<size_t>(info.cols));
-      for (size_t i = 0; i < probe_count; ++i) {
-        for (int64_t b = 0; b < info.cols; ++b) {
-          weights[i * static_cast<size_t>(info.cols) + static_cast<size_t>(b)] =
-              static_cast<double>((i * 37 + static_cast<size_t>(b) * 11) % 97) /
-              97.0;
-        }
-      }
-      for (double row_mult : {1.0, 2.0}) {
-        const std::vector<double> batch =
-            model.sample_at_phases(phases, weights, row_mult);
-        double max_scalar_diff = 0.0;
-        for (size_t i = 0; i < probe_count; ++i) {
-          const double scalar = model.sample_at_phase(
-              phases[i],
-              weights.data() + i * static_cast<size_t>(info.cols),
-              row_mult);
-          max_scalar_diff =
-              std::max(max_scalar_diff, std::fabs(batch[i] - scalar));
-        }
-        std::cout << std::setprecision(17) << "row_mult=" << row_mult
-                  << " max_scalar_diff=" << max_scalar_diff << " probes=";
-        for (double value : batch) {
-          std::cout << value << ",";
-        }
-        std::cout << "\n";
-      }
-    } else {
-      if (info.rows != 8 || info.cols != 3 || info.segments != 2 ||
-          info.active_bands != 2) {
-        throw std::runtime_error("unexpected synthetic model metadata");
-      }
-      const std::vector<double> phases = {0.0, 0.5, 2.0, 12.0, 63.0};
-      std::vector<double> weights;
-      for (size_t i = 0; i < phases.size(); ++i) {
-        weights.push_back(0.5 + 0.1 * static_cast<double>(i));
-        weights.push_back(100.0);
-        weights.push_back(0.25 + 0.05 * static_cast<double>(i));
-      }
-      for (double row_mult : {1.0, 0.0, 2.0}) {
-        const std::vector<double> batch =
-            model.sample_at_phases(phases, weights, row_mult);
-        for (size_t i = 0; i < phases.size(); ++i) {
-          const double scalar = model.sample_at_phase(
-              phases[i], weights.data() + i * info.cols, row_mult);
-          const std::vector<double> single_phase = {phases[i]};
-          const std::vector<double> single_weights(
-              weights.begin() + i * info.cols,
-              weights.begin() + (i + 1) * info.cols);
-          const double expected =
-              reference_value(single_phase, single_weights, row_mult);
-          require_close(batch[i], expected, "batched");
-          require_close(scalar, expected, "scalar");
-        }
-      }
-
-      const std::filesystem::path bad_dtype_path =
-          std::filesystem::temp_directory_path() /
-          "supercharm_bad_dtype_test.sctm";
-      {
-        std::ofstream bad_stream(bad_dtype_path,
-                                 std::ios::binary | std::ios::trunc);
-        write_header(bad_stream, 8, 3, 3, 2, 2, "float16");
-      }
-      bool rejected = false;
-      try {
-        (void)supercharm::engine::CompactTimbreModel::load(
-            bad_dtype_path.string(), ins::CPUPlace());
-      } catch (const std::runtime_error& error) {
-        rejected = true;
-        const std::string message = error.what();
-        if (message.find("got \"float16\"") == std::string::npos ||
-            message.find("supported dtypes: float32, float64") ==
-                std::string::npos) {
-          throw std::runtime_error("dtype error message is not friendly: " +
-                                   message);
-        }
-      }
-      std::filesystem::remove(bad_dtype_path);
-      if (!rejected) {
-        throw std::runtime_error(
-            "unsupported dtype model should have been rejected");
-      }
-    }
-
-    if (remove_after) {
-      std::filesystem::remove(model_path);
-    }
-    return 0;
-  } catch (const std::exception& error) {
-    std::cerr << "compact_timbre_model_test failed: " << error.what() << "\n";
-    return 1;
-  }
-}

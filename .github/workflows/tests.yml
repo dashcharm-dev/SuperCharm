@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, original]
+
+jobs:
+  unit-tests:
+    name: Unit Tests (CPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout Insight7
+        uses: actions/checkout@v4
+        with:
+          repository: PlumBlossomMaid/Insight7
+          path: third_party/Insight7
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            g++ \
+            libomp-dev
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSUPERCHARM_INSIGHT7_DIR="${{ github.workspace }}/third_party/Insight7" \
+            -DSUPERCHARM_ENABLE_CUDA=OFF \
+            -DSUPERCHARM_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+      - name: Run GoogleTest suite
+        run: ctest --test-dir build --output-on-failure
