@@ -1,0 +1,55 @@
+# Route A Compact Model Format
+
+The compact route A timbre model is a small binary file (`.scra`) generated
+from a legacy acceleration matrix by `tools/proto/route_a_prototype.py` with
+`--binary-out`. It replaces the 512 MB / 94 MB matrix files on disk while
+keeping the same phase plus band-weights interface.
+
+## Layout
+
+All integers and floats are little-endian.
+
+```text
+offset  size  field
+0       8     magic = "SCRA0001"
+8       4     version = 1
+12      4     coefficient dtype: 0 = float32, 1 = float64
+16      8     rows
+24      8     cols
+32      8     block_width
+40      8     segments
+48      8     segment_length (rows / segments)
+56      8     active_bands
+64      8     ref_f0 (float64)
+72      8     rms_rel (float64)
+80      8     max_band_rel (float64)
+88      4*A   active_bands: uint32[A]
+...     4*A   cycles: uint32[A]
+...     coeff c1: dtype[A][segments], band-major
+...     coeff c2: dtype[A][segments], band-major
+```
+
+For each active band `i` and segment `s`, the fitted response at matrix row `r`
+is:
+
+```text
+pred(r) = c1[i, s] * sin(omega_i * r) + c2[i, s] * cos(omega_i * r)
+omega_i = 2 * pi * cycles[i] / rows
+```
+
+`sample_at_phase(phase, band_weights, row_mult)` maps phase to a fractional row
+just like the legacy matrix sampler, linearly interpolates the prediction at
+the two neighboring rows, and accumulates the active-band response weighted by
+`band_weights[active_bands[i]]`.
+
+## C++ evaluator
+
+`supercharm::engine::RouteAModel` loads the format and provides both:
+
+- `sample_at_phase`: scalar host reference path.
+- `sample_at_phases`: batched Insight7 path (`ins::Array` + elementwise ops +
+  gather + reduction) on the selected `ins::Place` (`cpu:0` or `gpu:N`).
+
+The batched evaluator accepts `N` phases and `N * cols` band weights and
+returns `N` samples, allowing the scheduler to group multiple sequences into
+one tensor batch.

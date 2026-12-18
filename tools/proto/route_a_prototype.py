@@ -12,10 +12,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import struct
 import time
 from pathlib import Path
 
 import numpy as np
+
+BINARY_MAGIC = b"SCRA0001"
+BINARY_VERSION = 1
+BINARY_DTYPE_CODES = {"float32": 0, "float64": 1}
 
 
 def load_vocal_matrix(path: Path, rows: int, cols: int, block_width: int) -> np.ndarray:
@@ -102,6 +107,57 @@ def fit_model(
     )
 
 
+def write_binary_model(
+    path: Path,
+    *,
+    rows: int,
+    cols: int,
+    block_width: int,
+    segments: int,
+    ref_f0: float,
+    dtype: np.dtype,
+    active_bands: np.ndarray,
+    cycles: np.ndarray,
+    c1: np.ndarray,
+    c2: np.ndarray,
+    rms_rel: float,
+    max_band_rel: float,
+) -> None:
+    active_bands = np.asarray(active_bands, dtype="<u4")
+    cycles = np.asarray(cycles, dtype="<u4")
+    if active_bands.shape != cycles.shape or active_bands.ndim != 1:
+        raise ValueError("active_bands and cycles must be equal-length 1D arrays")
+    if c1.shape != (active_bands.size, segments) or c2.shape != c1.shape:
+        raise ValueError("c1 and c2 must have shape (active_bands, segments)")
+    if dtype.kind == "f" and dtype.itemsize == 4:
+        coeff_fmt = "<f4"
+    elif dtype.kind == "f" and dtype.itemsize == 8:
+        coeff_fmt = "<f8"
+    else:
+        raise ValueError(f"unsupported coefficient dtype: {dtype}")
+    header = struct.pack(
+        "<8sIIQQQQQQddd",
+        BINARY_MAGIC,
+        BINARY_VERSION,
+        BINARY_DTYPE_CODES[dtype.name],
+        rows,
+        cols,
+        block_width,
+        segments,
+        rows // segments,
+        active_bands.size,
+        ref_f0,
+        rms_rel,
+        max_band_rel,
+    )
+    with path.open("wb") as handle:
+        handle.write(header)
+        handle.write(active_bands.tobytes())
+        handle.write(cycles.tobytes())
+        handle.write(np.asarray(c1, dtype=coeff_fmt).tobytes())
+        handle.write(np.asarray(c2, dtype=coeff_fmt).tobytes())
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--matrix", required=True, type=Path)
@@ -111,6 +167,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rows", type=int, default=64000)
     parser.add_argument("--cols", type=int, default=1000)
     parser.add_argument("--block-width", type=int, default=250)
+    parser.add_argument("--binary-out", type=Path, default=None)
     parser.add_argument("--report", type=Path, default=None)
     return parser.parse_args()
 
@@ -149,6 +206,24 @@ def main() -> None:
         max_band_rel=np.float64(max_band_rel),
     )
 
+    if args.binary_out is not None:
+        args.binary_out.parent.mkdir(parents=True, exist_ok=True)
+        write_binary_model(
+            args.binary_out,
+            rows=args.rows,
+            cols=args.cols,
+            block_width=args.block_width,
+            segments=args.segments,
+            ref_f0=80.0,
+            dtype=dtype,
+            active_bands=active_bands,
+            cycles=cycles,
+            c1=c1,
+            c2=c2,
+            rms_rel=rms_rel,
+            max_band_rel=max_band_rel,
+        )
+
     elapsed = time.perf_counter() - started
     report = {
         "matrix": str(args.matrix),
@@ -161,6 +236,9 @@ def main() -> None:
         "max_band_rel": max_band_rel,
         "elapsed_seconds": elapsed,
     }
+    if args.binary_out is not None:
+        report["binary_model"] = str(args.binary_out)
+        report["binary_model_bytes"] = args.binary_out.stat().st_size
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)

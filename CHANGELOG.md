@@ -11,3 +11,6 @@
   timbre parameters from legacy acceleration matrices and evaluating them on
   demand.
 - Added the Paddle-style pre-commit/lint configuration baseline.
+- Added route A `.scra` binary export, the `RouteAModel` Insight7 evaluator
+  (scalar and batched paths), device-selection helpers, a `SuperCharm` CLI
+  entry (`--version`, `--list-devices`), and CTest coverage.

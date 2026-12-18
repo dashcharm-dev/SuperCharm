@@ -47,11 +47,22 @@ set(INSIGHT_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 set(INSIGHT_USE_MATPLOT OFF CACHE BOOL "" FORCE)
 add_subdirectory("${SUPERCHARM_INSIGHT7_DIR}" "${CMAKE_BINARY_DIR}/insight7" EXCLUDE_FROM_ALL)
 
-add_library(supercharm_core STATIC src/core/version.cpp)
+add_library(supercharm_core STATIC
+  src/core/version.cpp
+  src/engine/device_selection.cpp
+  src/engine/route_a_model.cpp)
 target_include_directories(supercharm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
 supercharm_enable_warnings(supercharm_core)
 
+add_executable(SuperCharm src/cli/main.cpp)
+target_link_libraries(SuperCharm PRIVATE supercharm_core)
+supercharm_enable_warnings(SuperCharm)
+
 if(SUPERCHARM_BUILD_TESTS)
   enable_testing()
+  add_executable(route_a_model_test tests/route_a_model_test.cpp)
+  target_link_libraries(route_a_model_test PRIVATE supercharm_core)
+  supercharm_enable_warnings(route_a_model_test)
+  add_test(NAME route_a_model_test COMMAND route_a_model_test)
 endif()
