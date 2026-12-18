@@ -49,8 +49,27 @@ add_subdirectory("${SUPERCHARM_INSIGHT7_DIR}" "${CMAKE_BINARY_DIR}/insight7" EXC
 
 add_library(supercharm_core STATIC
   src/core/version.cpp
+  src/engine/assets.cpp
+  src/engine/buildplan.cpp
+  src/engine/compact_timbre_model.cpp
   src/engine/device_selection.cpp
-  src/engine/compact_timbre_model.cpp)
+  src/engine/envelope.cpp
+  src/engine/expand.cpp
+  src/engine/foundation.cpp
+  src/engine/inflate.cpp
+  src/engine/laneenv.cpp
+  src/engine/lanes.cpp
+  src/engine/pitch.cpp
+  src/engine/planning.cpp
+  src/engine/primitives.cpp
+  src/engine/raster.cpp
+  src/engine/renderdeps.cpp
+  src/engine/rowmapper.cpp
+  src/engine/rowui.cpp
+  src/engine/scoreplan.cpp
+  src/engine/sf2player.cpp
+  src/engine/stagelayout.cpp
+  src/engine/voicedchain.cpp)
 target_include_directories(supercharm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
 supercharm_enable_warnings(supercharm_core)
