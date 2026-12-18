@@ -189,6 +189,19 @@ if(SUPERCHARM_BUILD_TESTS)
   add_executable(synthesis_smoke_test tests/synthesis_smoke_test.cpp)
   target_link_libraries(synthesis_smoke_test PRIVATE supercharm_core)
   supercharm_enable_warnings(synthesis_smoke_test)
+  find_package(
+    Python3
+    COMPONENTS Interpreter
+    QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(
+      NAME daemon_integration_test
+      COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/daemon_integration_test.py"
+        "$<TARGET_FILE:SuperCharm>")
+    set_tests_properties(daemon_integration_test PROPERTIES TIMEOUT 60)
+  endif()
 endif()
 
 set(_supercharm_runtime_targets SuperCharm)
