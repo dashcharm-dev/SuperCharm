@@ -1,6 +1,10 @@
-#include <cstdint>
+﻿#include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -18,6 +22,8 @@
 #include "supercharm/engine/synthesis.h"
 #include "supercharm/engine/synthesis_json.h"
 #include "supercharm/io/wav.h"
+#include "supercharm/net/http_client.h"
+#include "supercharm/net/http_server.h"
 
 namespace {
 
@@ -29,12 +35,16 @@ struct CliOptions {
   bool client = false;
   bool backend_daemon = false;
   bool synthesize = false;
+  bool use_tls = false;
+  bool allow_insecure_remote = false;
   std::string host = "127.0.0.1";
   int port = 8693;
   std::string device = "auto";
   std::string auth_token_file;
   std::string assets_dir;
   std::string manifest;
+  std::string tls_cert;
+  std::string tls_key;
   std::string voicebank_dir;
   std::string vocal_model_path;
   std::string fricative_model_path;
@@ -52,11 +62,16 @@ void print_usage(std::ostream& out) {
       << "      --fricative-model <fricative.sctm> --output <out.wav | ->\n"
       << "      (reads a supercharm-synthesis-request-v1 JSON payload from "
          "stdin)\n"
+      << "  SuperCharm.exe --client --host 127.0.0.1 --port 8693 "
+         "--output <out.wav | ->\n"
+      << "      (sends the stdin JSON payload to a running daemon)\n"
       << "  SuperCharm.exe --resampler <arguments...>\n"
       << "  SuperCharm.exe --resampler --client --host 127.0.0.1 --port 8693 "
          "<arguments...>\n"
       << "  SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 "
-         "--device auto\n\n"
+         "--device auto \\\n"
+      << "      --voicebank <dir> --vocal-model <vocal.sctm> "
+         "--fricative-model <fricative.sctm>\n\n"
       << "Options:\n"
       << "  --host <address>             Daemon bind or client target address "
          "(default 127.0.0.1)\n"
@@ -74,8 +89,7 @@ void print_usage(std::ostream& out) {
       << "  --assets-dir <path>          Override the local asset cache "
          "directory\n"
       << "  --manifest <path>            Override the asset manifest path\n"
-      << "  --voicebank <dir>            Voicebank asset directory for "
-         "--synthesize\n"
+      << "  --voicebank <dir>            Voicebank asset directory\n"
       << "  --vocal-model <path>         Compact vocal timbre model (.sctm)\n"
       << "  --fricative-model <path>     Compact fricative timbre model "
          "(.sctm)\n"
@@ -120,11 +134,13 @@ CliOptions parse_args(int argc, char** argv) {
     } else if (arg == "--output") {
       options.output_path = require_value(argc, argv, i, arg);
     } else if (arg == "--tls") {
-      // Parsed for CLI compatibility; transport is wired with the
-      // daemon/client.
+      options.use_tls = true;
     } else if (arg == "--allow-insecure-remote") {
-      // Parsed for CLI compatibility; transport is wired with the
-      // daemon/client.
+      options.allow_insecure_remote = true;
+    } else if (arg == "--tls-cert") {
+      options.tls_cert = require_value(argc, argv, i, arg);
+    } else if (arg == "--tls-key") {
+      options.tls_key = require_value(argc, argv, i, arg);
     } else if (arg == "--host") {
       options.host = require_value(argc, argv, i, arg);
     } else if (arg == "--port") {
@@ -148,8 +164,6 @@ CliOptions parse_args(int argc, char** argv) {
       options.device = require_value(argc, argv, i, arg);
     } else if (arg == "--auth-token-file") {
       options.auth_token_file = require_value(argc, argv, i, arg);
-    } else if (arg == "--tls-cert" || arg == "--tls-key") {
-      require_value(argc, argv, i, arg);
     } else if (arg == "--assets-dir") {
       options.assets_dir = require_value(argc, argv, i, arg);
     } else if (arg == "--manifest") {
@@ -163,9 +177,71 @@ CliOptions parse_args(int argc, char** argv) {
   return options;
 }
 
+std::string trim_token(std::string value) {
+  while (!value.empty() && (value.back() == '\r' || value.back() == '\n' ||
+                            value.back() == ' ' || value.back() == '\t')) {
+    value.pop_back();
+  }
+  size_t start = 0;
+  while (start < value.size() &&
+         (value[start] == ' ' || value[start] == '\t')) {
+    start++;
+  }
+  return value.substr(start);
+}
+
+std::string load_auth_token(const CliOptions& options) {
+  if (!options.auth_token_file.empty()) {
+    std::ifstream file(options.auth_token_file, std::ios::binary);
+    if (!file) {
+      throw std::runtime_error("unable to open auth token file: " +
+                               options.auth_token_file);
+    }
+    std::string token((std::istreambuf_iterator<char>(file)),
+                      std::istreambuf_iterator<char>());
+    token = trim_token(std::move(token));
+    if (token.empty()) {
+      throw std::runtime_error("auth token file is empty: " +
+                               options.auth_token_file);
+    }
+    return token;
+  }
+#ifdef _WIN32
+  char* env_value = nullptr;
+  size_t env_length = 0;
+  if (_dupenv_s(&env_value, &env_length, "SUPERCHARM_AUTH_TOKEN") == 0 &&
+      env_value != nullptr) {
+    std::string token = trim_token(env_value);
+    std::free(env_value);
+    return token;
+  }
+  return {};
+#else
+  if (const char* env = std::getenv("SUPERCHARM_AUTH_TOKEN")) {
+    return trim_token(env);
+  }
+  return {};
+#endif
+}
+
 std::string read_stdin_text() {
   return std::string(std::istreambuf_iterator<char>(std::cin),
                      std::istreambuf_iterator<char>());
+}
+
+void write_stdout_binary(const std::string& data,
+                         const std::string& description,
+                         bool* ok) {
+#ifdef _WIN32
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
+  std::cout.write(data.data(), static_cast<std::streamsize>(data.size()));
+  std::cout.flush();
+  *ok = static_cast<bool>(std::cout);
+  if (!*ok) {
+    std::cerr << "error: failed while writing " << description
+              << " to stdout\n";
+  }
 }
 
 int run_synthesize(const CliOptions& options) {
@@ -208,30 +284,285 @@ int run_synthesize(const CliOptions& options) {
     return 1;
   }
   if (options.output_path == "-") {
-#ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY);
-#endif
+    std::ostringstream wav;
     if (!supercharm::io::write_wav_mono16(
-            std::cout,
+            wav,
             result->samples,
             static_cast<uint32_t>(result->sample_rate),
             &error)) {
       std::cerr << "error: " << error << "\n";
       return 1;
     }
-  } else {
+    bool ok = false;
+    write_stdout_binary(wav.str(), "WAV output", &ok);
+    return ok ? 0 : 1;
+  }
+  if (!supercharm::io::write_wav_mono16(
+          options.output_path,
+          result->samples,
+          static_cast<uint32_t>(result->sample_rate),
+          &error)) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  std::cout << "rendered " << result->samples.size() << " samples at "
+            << result->sample_rate << " Hz to " << options.output_path
+            << " (peak=" << result->peak << ", stages=" << result->stages
+            << ", notes=" << result->notes << ")\n";
+  return 0;
+}
+
+int run_client(const CliOptions& options) {
+  if (options.output_path.empty()) {
+    throw std::invalid_argument(
+        "missing required --output option for --client (use - for stdout)");
+  }
+  if (options.use_tls) {
+    std::cerr << "error: built-in TLS client support is not implemented yet; "
+              << "use a TLS reverse proxy or plain loopback HTTP\n";
+    return 1;
+  }
+  const std::string token = load_auth_token(options);
+  const std::string payload = read_stdin_text();
+  std::string error;
+  auto response = supercharm::net::http_post_json(
+      options.host, options.port, "/v1/synthesize", payload, token, &error);
+  if (!response.has_value()) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  if (response->status_code != 200) {
+    std::cerr << "error: daemon returned HTTP " << response->status_code;
+    if (!response->body.empty()) {
+      std::cerr << ": " << response->body;
+    }
+    std::cerr << "\n";
+    return 1;
+  }
+  if (options.output_path == "-") {
+    bool ok = false;
+    write_stdout_binary(response->body, "WAV response", &ok);
+    return ok ? 0 : 1;
+  }
+  std::ofstream out(options.output_path, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    std::cerr << "error: unable to open output WAV file: "
+              << options.output_path << "\n";
+    return 1;
+  }
+  out.write(response->body.data(),
+            static_cast<std::streamsize>(response->body.size()));
+  out.close();
+  if (!out) {
+    std::cerr << "error: failed to write output WAV file: "
+              << options.output_path << "\n";
+    return 1;
+  }
+  std::cout << "wrote " << response->body.size() << " bytes to "
+            << options.output_path << "\n";
+  return 0;
+}
+
+bool is_loopback_host(const std::string& host) {
+  return host == "127.0.0.1" || host == "localhost" || host == "::1";
+}
+
+struct DaemonState {
+  CliOptions options;
+  std::string auth_token;
+  supercharm::engine::VoicebankAssets voicebank;
+  supercharm::engine::CompactTimbreModel vocal_model;
+  supercharm::engine::CompactTimbreModel fricative_model;
+};
+
+std::string json_error_body(const std::string& message) {
+  std::string escaped;
+  for (char c : message) {
+    switch (c) {
+      case '"':
+        escaped += "\\\"";
+        break;
+      case '\\':
+        escaped += "\\\\";
+        break;
+      case '\n':
+        escaped += "\\n";
+        break;
+      case '\r':
+        escaped += "\\r";
+        break;
+      default:
+        escaped.push_back(c);
+    }
+  }
+  return "{\"error\":\"" + escaped + "\"}";
+}
+
+supercharm::net::HttpServerResponse daemon_handler(
+    const std::shared_ptr<DaemonState>& state,
+    const supercharm::net::HttpRequest& request) {
+  supercharm::net::HttpServerResponse response;
+  if (request.path == "/v1/health") {
+    if (request.method != "GET") {
+      response.status_code = 405;
+      response.headers["Allow"] = "GET";
+      response.body =
+          json_error_body("method not allowed for /v1/health: got " +
+                          request.method + "; supported method: GET");
+      return response;
+    }
+    response.status_code = 200;
+    response.content_type = "application/json";
+    response.body = "{\"status\":\"ok\",\"version\":\"" +
+                    std::string(supercharm::version()) +
+                    "\",\"sample_rate\":16000}";
+    return response;
+  }
+  if (request.path == "/v1/synthesize") {
+    if (request.method != "POST") {
+      response.status_code = 405;
+      response.headers["Allow"] = "POST";
+      response.body =
+          json_error_body("method not allowed for /v1/synthesize: got " +
+                          request.method + "; supported method: POST");
+      return response;
+    }
+    if (!state->auth_token.empty()) {
+      const auto auth = request.headers.find("authorization");
+      const std::string expected = "Bearer " + state->auth_token;
+      if (auth == request.headers.end() || auth->second != expected) {
+        response.status_code = 401;
+        response.headers["WWW-Authenticate"] = "Bearer";
+        response.body =
+            json_error_body("unauthorized: missing or invalid Bearer token");
+        return response;
+      }
+    }
+    std::string error;
+    auto synth_request =
+        supercharm::engine::parse_synthesis_request_json(request.body, &error);
+    if (!synth_request.has_value()) {
+      response.status_code = 400;
+      response.body = json_error_body(error);
+      return response;
+    }
+    auto result = supercharm::engine::synthesize(*synth_request,
+                                                 state->voicebank,
+                                                 state->vocal_model,
+                                                 state->fricative_model,
+                                                 &error);
+    if (!result.has_value()) {
+      response.status_code = 400;
+      response.body = json_error_body(error);
+      return response;
+    }
+    std::ostringstream wav;
     if (!supercharm::io::write_wav_mono16(
-            options.output_path,
+            wav,
             result->samples,
             static_cast<uint32_t>(result->sample_rate),
             &error)) {
-      std::cerr << "error: " << error << "\n";
+      response.status_code = 500;
+      response.body = json_error_body(error);
+      return response;
+    }
+    response.status_code = 200;
+    response.content_type = "audio/wav";
+    response.headers["X-SuperCharm-Sample-Rate"] =
+        std::to_string(static_cast<uint32_t>(result->sample_rate));
+    response.headers["X-SuperCharm-Samples"] =
+        std::to_string(result->samples.size());
+    response.body = wav.str();
+    return response;
+  }
+  response.status_code = 404;
+  response.body = json_error_body(
+      "not found: " + request.method + " " + request.path +
+      "; supported endpoints: GET /v1/health, POST /v1/synthesize");
+  return response;
+}
+
+int run_daemon(const CliOptions& options) {
+  if (options.voicebank_dir.empty() || options.vocal_model_path.empty() ||
+      options.fricative_model_path.empty()) {
+    throw std::invalid_argument(
+        "backend daemon requires --voicebank, --vocal-model, and "
+        "--fricative-model");
+  }
+  if (options.use_tls) {
+    std::cerr << "error: built-in TLS server support is not implemented yet; "
+              << "terminate TLS at a reverse proxy or use loopback/trusted LAN "
+                 "HTTP\n";
+    return 1;
+  }
+  const bool loopback = is_loopback_host(options.host);
+  const std::string token = load_auth_token(options);
+  if (!loopback) {
+    if (token.empty() && !options.allow_insecure_remote) {
+      std::cerr << "error: refusing to bind daemon to non-loopback address \""
+                << options.host
+                << "\" without authentication; provide --auth-token-file "
+                   "<path> or set SUPERCHARM_AUTH_TOKEN, or pass "
+                   "--allow-insecure-remote for trusted LAN debugging\n";
       return 1;
     }
-    std::cout << "rendered " << result->samples.size() << " samples at "
-              << result->sample_rate << " Hz to " << options.output_path
-              << " (peak=" << result->peak << ", stages=" << result->stages
-              << ", notes=" << result->notes << ")\n";
+    if (!options.allow_insecure_remote) {
+      std::cerr << "error: serving plain HTTP on non-loopback address \""
+                << options.host
+                << "\" requires --allow-insecure-remote because built-in TLS "
+                   "is not implemented yet\n";
+      return 1;
+    }
+    if (token.empty()) {
+      std::cerr << "warning: binding to non-loopback address \"" << options.host
+                << "\" without authentication because "
+                   "--allow-insecure-remote was set\n";
+    }
+  }
+
+  ins::init();
+  const auto devices = supercharm::engine::select_devices(options.device);
+  auto state = std::make_shared<DaemonState>();
+  state->options = options;
+  state->auth_token = token;
+  auto voicebank =
+      supercharm::engine::loadVoicebankAssetsChecked(options.voicebank_dir);
+  if (!voicebank.assets.has_value()) {
+    std::cerr << "error: " << voicebank.error << "\n";
+    return 1;
+  }
+  state->voicebank = std::move(*voicebank.assets);
+  state->vocal_model = supercharm::engine::CompactTimbreModel::load(
+      options.vocal_model_path, ins::CPUPlace());
+  state->fricative_model = supercharm::engine::CompactTimbreModel::load(
+      options.fricative_model_path, ins::CPUPlace());
+
+  std::string device_summary;
+  for (const auto& device : devices) {
+    if (!device_summary.empty()) {
+      device_summary += ",";
+    }
+    device_summary += supercharm::engine::place_to_string(device);
+  }
+  std::cout << "SuperCharm daemon listening on http://" << options.host << ":"
+            << options.port << " (devices=" << device_summary
+            << ", auth=" << (state->auth_token.empty() ? "disabled" : "bearer")
+            << ")\n"
+            << std::flush;
+
+  supercharm::net::HttpServerOptions server_options;
+  server_options.host = options.host;
+  server_options.port = options.port;
+  server_options.auth_token = state->auth_token;
+  std::string error;
+  if (!supercharm::net::run_http_server(
+          server_options,
+          [state](const supercharm::net::HttpRequest& request) {
+            return daemon_handler(state, request);
+          },
+          &error)) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
   }
   return 0;
 }
@@ -275,8 +606,10 @@ int main(int argc, char** argv) {
       return run_synthesize(options);
     }
     if (options.backend_daemon) {
-      std::cerr << "error: backend daemon mode is not implemented yet\n";
-      return 2;
+      return run_daemon(options);
+    }
+    if (options.client && !options.resampler) {
+      return run_client(options);
     }
     if (options.resampler) {
       if (options.client) {

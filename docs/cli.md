@@ -53,14 +53,28 @@ WAV to the requested output path.
 HTTPS, and pass the token through `--auth-token-file <path>` or
 `SUPERCHARM_AUTH_TOKEN` rather than command-line arguments.
 
+### Standard request client
+
+```text
+SuperCharm.exe --client --host 127.0.0.1 --port 8693 --output <out.wav | ->
+```
+
+Reads a `supercharm-synthesis-request-v1` JSON payload from stdin and forwards
+it to the daemon's `POST /v1/synthesize` endpoint. It does not initialize
+Insight7 or load voicebanks/models.
+
 ### Resident daemon
 
 ```text
-SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
+SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto \
+  --voicebank <dir> --vocal-model <vocal.sctm> --fricative-model <fricative.sctm>
 ```
 
-Loads Insight7 and shared models once, accepts concurrent synthesis jobs, and
-batches/schedules them across all selected devices.
+Loads Insight7 and shared models once and serves `GET /v1/health` and
+`POST /v1/synthesize`. Non-loopback binds without a token are refused; plain
+HTTP on a non-loopback address additionally requires
+`--allow-insecure-remote` until built-in TLS is implemented. TLS can be
+terminated by a reverse proxy.
 
 ## Device flags
 

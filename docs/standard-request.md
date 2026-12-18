@@ -10,7 +10,18 @@ converts a project into `supercharm-synthesis-request-v1`.
   <vocal.sctm> --fricative-model <fricative.sctm> --output <out.wav | ->` reads
   one JSON request from stdin and writes a 16-bit mono WAV at 16 kHz.
 - Daemon: the resident HTTP daemon accepts the same JSON body on
-  `POST /v1/synthesize` and returns `audio/wav`.
+  `POST /v1/synthesize` and returns `audio/wav` plus
+  `X-SuperCharm-Sample-Rate` and `X-SuperCharm-Samples` headers. Errors are
+  returned as JSON: `{"error":"<human-readable message>"}`.
+- Lightweight client:
+  `SuperCharm.exe --client --host 127.0.0.1 --port 8693 --output <out.wav | ->`
+  reads the same JSON from stdin, POSTs it to `/v1/synthesize`, and writes the
+  returned WAV without initializing Insight7 or loading voicebank/models.
+- Health check: `GET /v1/health` returns a small JSON status document.
+- Authentication: when a token is configured (`--auth-token-file` or
+  `SUPERCHARM_AUTH_TOKEN`), requests must send `Authorization: Bearer <token>`.
+  Built-in TLS is not implemented yet; use a TLS reverse proxy for encrypted
+  remote access.
 
 The request format is independent of any project-file dialect and can be
 produced by any frontend or tool.

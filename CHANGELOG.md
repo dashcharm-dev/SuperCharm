@@ -27,6 +27,9 @@
 - Compact model format v3 stores exact floating-point cycle counts and supports
   padded segments, allowing the same evaluator to serve both vocal and
   fricative responses.
+- Added the HTTP daemon (`GET /v1/health`, `POST /v1/synthesize`), Bearer-token
+  authentication, loopback-by-default binding checks, and the lightweight
+  `--client` standard-request forwarder.
 - Compact timbre model files store the coefficient dtype as a readable name
   (`float32`/`float64`); validation errors report actual and supported values.
   Added `AGENTS.md` with the project's friendly-error standard.

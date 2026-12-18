@@ -72,9 +72,14 @@ add_library(supercharm_core STATIC
   src/engine/synthesis.cpp
   src/engine/synthesis_json.cpp
   src/engine/voicedchain.cpp
-  src/io/wav.cpp)
+  src/io/wav.cpp
+  src/net/http_client.cpp
+  src/net/http_server.cpp)
 target_include_directories(supercharm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
+if(WIN32)
+  target_link_libraries(supercharm_core PUBLIC ws2_32)
+endif()
 supercharm_enable_warnings(supercharm_core)
 
 add_executable(SuperCharm src/cli/main.cpp)
