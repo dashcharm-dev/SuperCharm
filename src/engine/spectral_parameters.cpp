@@ -1,0 +1,190 @@
+#include "supercharm/engine/spectral_parameters.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace supercharm::engine {
+
+void applyLowHarmonicRetention(std::vector<double>& weights,
+                               double ref_f0,
+                               const VocalControls& controls,
+                               double scale,
+                               double eff_mult,
+                               const double* tail_fade) {
+  if (!controls.preserveLowHarmonics || weights.empty()) {
+    return;
+  }
+  const double k1 = controls.firstHarmonicGain;
+  const double k2 = controls.secondHarmonicGain;
+  const double a1 = k1 * 0.178;
+  double a2 = k2;
+  if (eff_mult > 1) {
+    a2 = a2 / (eff_mult * eff_mult);
+  }
+  if (tail_fade != nullptr && *tail_fade < 1) {
+    const double fade = *tail_fade;
+    a2 *= fade > 0 ? fade : 0;
+  }
+
+  const double max_index = static_cast<double>(weights.size() - 1);
+  double n1 = std::fmin(max_index, std::ceil((ref_f0 * 1.5) / 8.0) - 1);
+  if (eff_mult > 1) {
+    const double narrowed =
+        std::fmin(max_index, std::floor((ref_f0 * 2.5) / (8.0 * eff_mult) - 1));
+    if (narrowed < n1) {
+      n1 = narrowed;
+    }
+  }
+  double n2 = std::ceil((ref_f0 * 2.5) / 8.0) - 1;
+  if (max_index < n2) {
+    n2 = max_index;
+  }
+  if (scale > 0) {
+    const double limit = std::ceil(8000.0 / (8.0 * scale)) - 1;
+    if (limit < n2) {
+      n2 = limit;
+    }
+  }
+  if (n2 < n1) {
+    n2 = n1;
+  }
+  const double n2_start =
+      (eff_mult > 1)
+          ? std::fmax(n1 + 1,
+                      std::fmin(max_index, std::ceil((ref_f0 * 2.0) / 8.0) - 1))
+          : n1 + 1;
+  for (double i = 0; i <= n1; i++) {
+    weights[static_cast<size_t>(i)] += a1;
+  }
+  for (double i = n2_start; i <= n2; i++) {
+    weights[static_cast<size_t>(i)] += a2;
+  }
+}
+
+void fillVocalBandWeights(std::vector<double>& weights,
+                          const std::vector<std::optional<Slot3>>& start_slots,
+                          const std::vector<std::optional<Slot3>>& end_slots,
+                          double morph,
+                          double tract_scale,
+                          double fundamental_hz,
+                          double ref_f0,
+                          const VocalControls& controls,
+                          const Gains& gains,
+                          double row_mult,
+                          const double* low_harmonic_tail_fade,
+                          bool fixed_weights) {
+  std::fill(weights.begin(), weights.end(), 0.0);
+  const double scale = fundamental_hz / ref_f0;
+  const double eff_mult = row_mult > 1 ? row_mult : 1;
+  const size_t slot_count = std::max(start_slots.size(), end_slots.size());
+  for (size_t i = 0; i < slot_count; i++) {
+    const std::optional<Slot3> slot_a =
+        i < start_slots.size() ? start_slots[i] : std::nullopt;
+    const std::optional<Slot3> slot_b =
+        i < end_slots.size() ? end_slots[i] : std::nullopt;
+    const auto fields = slotFields(slot_a, slot_b, morph);
+    if (!fields.has_value()) {
+      continue;
+    }
+    const double amplitude = fields->amp;
+    const double low = fields->lo;
+    const double high = fields->hi;
+    if (!(amplitude > 0) || high < low) {
+      continue;
+    }
+    const double amp_scale =
+        (controls.hasSlotAmpScale && i < controls.slotAmpScale.size() &&
+         std::isfinite(controls.slotAmpScale[i]))
+            ? controls.slotAmpScale[i]
+            : 1.0;
+    if (!(amp_scale > 0)) {
+      continue;
+    }
+    if (eff_mult > 1) {
+      const double out_low = low * tract_scale * eff_mult;
+      const double out_high = high * tract_scale * eff_mult;
+      if (out_high <= fundamental_hz || out_low > 2.5 * fundamental_hz) {
+        continue;
+      }
+    }
+    addInterval(weights,
+                amplitude * amp_scale,
+                low * tract_scale,
+                high * tract_scale,
+                scale,
+                controls.formantWidth,
+                fixed_weights);
+  }
+  constexpr double kFilterStrength = 2.0;
+  for (size_t b = 0; b < weights.size(); b++) {
+    const double center_hz =
+        frequencyGridHz(static_cast<int>(b)) * scale * eff_mult;
+    if (center_hz > 8000) {
+      weights[b] = 0;
+      continue;
+    }
+    if (weights[b] <= 0) {
+      continue;
+    }
+    double gain;
+    if (!gains.isNull && gains.harmonic) {
+      gain = 1 + evalFilterCurve(
+                     gains.points,
+                     fundamental_hz > 0 ? center_hz / fundamental_hz : 0);
+    } else if (controls.filterFollowsFrequency) {
+      gain = 1;
+    } else if (!gains.isNull) {
+      gain =
+          sampleNativeTimbreFilter(gains.arr, scale * static_cast<double>(b));
+    } else {
+      gain = 1;
+    }
+    gain = 1 + kFilterStrength * (gain - 1);
+    weights[b] = weights[b] * gain < 1e-8 ? 0 : weights[b] * gain;
+  }
+  applyLowHarmonicRetention(weights,
+                            ref_f0,
+                            controls,
+                            scale * eff_mult,
+                            eff_mult,
+                            low_harmonic_tail_fade);
+}
+
+void fillClearBandWeights(std::vector<double>& weights,
+                          const std::vector<std::optional<Slot3>>& start_slots,
+                          const std::vector<std::optional<Slot3>>& end_slots,
+                          double morph,
+                          double tract_scale) {
+  const double band_count = static_cast<double>(weights.size());
+  const double hz_limit = band_count * 8.0;
+  std::fill(weights.begin(), weights.end(), 0.0);
+  const size_t slot_count = std::max(start_slots.size(), end_slots.size());
+  for (size_t i = 0; i < slot_count; i++) {
+    const std::optional<Slot3> slot_a =
+        i < start_slots.size() ? start_slots[i] : std::nullopt;
+    const std::optional<Slot3> slot_b =
+        i < end_slots.size() ? end_slots[i] : std::nullopt;
+    const auto fields = slotFields(slot_a, slot_b, morph);
+    if (!fields.has_value()) {
+      continue;
+    }
+    const double amplitude = fields->amp;
+    double low = fields->lo;
+    double high = fields->hi;
+    if (!(amplitude > 0) || high < low || low > hz_limit) {
+      continue;
+    }
+    low *= tract_scale;
+    high *= tract_scale;
+    const double j0 = roundHalfAway(low / 8.0 - 0.5);
+    const double j1 = roundHalfAway(std::fmin(hz_limit, high) / 8.0 - 0.5);
+    for (double j = j0; j <= j1; j++) {
+      if (j < 0 || j >= band_count) {
+        continue;
+      }
+      weights[static_cast<size_t>(j)] += amplitude;
+    }
+  }
+}
+
+}  // namespace supercharm::engine

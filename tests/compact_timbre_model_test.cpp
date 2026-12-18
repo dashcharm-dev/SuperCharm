@@ -40,9 +40,9 @@ void write_header(std::ofstream& stream,
                   uint64_t segments,
                   uint64_t active_bands,
                   const char* dtype_name = "float32") {
-  const char magic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '2'};
+  const char magic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '3'};
   stream.write(magic, sizeof(magic));
-  write_u32(stream, 2);
+  write_u32(stream, 3);
   char dtype[16] = {};
   const size_t dtype_len = std::strlen(dtype_name);
   if (dtype_len >= sizeof(dtype)) {
@@ -68,8 +68,8 @@ std::filesystem::path synthetic_model_path() {
   write_header(stream, 8, 3, 3, 2, 2);
   write_u32(stream, 0);
   write_u32(stream, 2);
-  write_u32(stream, 0);
-  write_u32(stream, 16);
+  write_f64(stream, 0.0);
+  write_f64(stream, 16.0);
   const std::vector<float> c1 = {1.0f, 0.5f, -0.25f, 0.75f};
   const std::vector<float> c2 = {0.0f, 0.25f, 1.0f, -0.5f};
   for (float value : c1) {

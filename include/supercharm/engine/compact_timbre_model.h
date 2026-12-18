@@ -28,7 +28,7 @@ class CompactTimbreModel {
 
   const CompactTimbreModelInfo& info() const { return info_; }
   const std::vector<int32_t>& active_bands() const { return active_bands_; }
-  const std::vector<int64_t>& cycles() const { return cycles_; }
+  const std::vector<double>& cycles() const { return cycles_; }
   const ins::Place& place() const { return place_; }
 
   double sample_at_phase(double phase,
@@ -39,10 +39,22 @@ class CompactTimbreModel {
                                        const std::vector<double>& band_weights,
                                        double row_mult = 1.0) const;
 
+  double sample_at_row(double row_position, const double* band_weights) const;
+
+  std::vector<double> sample_at_rows(
+      const std::vector<double>& row_positions,
+      const std::vector<double>& band_weights) const;
+
  private:
+  double sample_normalized_row(double row_f, const double* band_weights) const;
+
+  std::vector<double> sample_normalized_rows(
+      const std::vector<double>& row_positions,
+      const std::vector<double>& band_weights) const;
+
   CompactTimbreModelInfo info_;
   std::vector<int32_t> active_bands_;
-  std::vector<int64_t> cycles_;
+  std::vector<double> cycles_;
   std::vector<double> c1_;
   std::vector<double> c2_;
   std::vector<int64_t> active_bands_i64_;

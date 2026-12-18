@@ -24,21 +24,38 @@ std::optional<std::string> readFileBytes(const std::string& path) {
 }
 
 // .gz 后缀 → 解压；否则原文
-std::optional<std::string> readMaybeGzText(const std::string& path) {
-  if (path.size() >= 3 && path.compare(path.size() - 3, 3, ".gz") == 0) {
+std::optional<std::string> readMaybeGzText(const std::string& path,
+                                           std::string* error) {
+  const bool is_gz =
+      path.size() >= 3 && path.compare(path.size() - 3, 3, ".gz") == 0;
+  if (is_gz) {
     auto raw = gunzipFile(path);
-    if (!raw) return std::nullopt;
+    if (!raw) {
+      if (error) {
+        *error = "unable to read or decompress voicebank file: " + path;
+      }
+      return std::nullopt;
+    }
     return std::string(reinterpret_cast<const char*>(raw->data()), raw->size());
   }
-  return readFileBytes(path);
+  auto text = readFileBytes(path);
+  if (!text && error) {
+    *error = "unable to read voicebank file: " + path;
+  }
+  return text;
 }
 
-std::optional<Jv> readJsonFile(const std::string& path) {
-  auto text = readMaybeGzText(path);
+std::optional<Jv> readJsonFile(const std::string& path, std::string* error) {
+  auto text = readMaybeGzText(path, error);
   if (!text) return std::nullopt;
   bool ok = false;
   Jv v = JParser::parse(*text, ok);
-  if (!ok) return std::nullopt;
+  if (!ok) {
+    if (error) {
+      *error = "voicebank file is not valid JSON: " + path;
+    }
+    return std::nullopt;
+  }
   return v;
 }
 
@@ -110,21 +127,32 @@ FoundationProbes probesFromJv(const Jv* phoneJson) {
 
 }  // namespace
 
-std::optional<VoicebankAssets> loadVoicebankAssets(const std::string& dir) {
-  auto templatesJv = readJsonFile(dir + "/mandarin-stage-templates.json");
-  if (!templatesJv) return std::nullopt;
-  auto g2pJv = readJsonFile(dir + "/mandarin-g2p.json");
-  if (!g2pJv) return std::nullopt;
-  auto lexiconJv = readJsonFile(dir + "/mandarin-lexicon.json.gz");
-  if (!lexiconJv) return std::nullopt;
-  auto foundationJv = readJsonFile(dir + "/tts-foundation-v1.json.gz");
-  if (!foundationJv) return std::nullopt;
+VoicebankLoadResult loadVoicebankAssetsChecked(const std::string& dir) {
+  VoicebankLoadResult result;
+  const auto fail = [&](std::string message) {
+    result.error = std::move(message);
+    return result;
+  };
+  std::string error;
+  auto templatesJv =
+      readJsonFile(dir + "/mandarin-stage-templates.json", &error);
+  if (!templatesJv) return fail(error);
+  auto g2pJv = readJsonFile(dir + "/mandarin-g2p.json", &error);
+  if (!g2pJv) return fail(error);
+  auto lexiconJv = readJsonFile(dir + "/mandarin-lexicon.json.gz", &error);
+  if (!lexiconJv) return fail(error);
+  auto foundationJv = readJsonFile(dir + "/tts-foundation-v1.json.gz", &error);
+  if (!foundationJv) return fail(error);
 
   VoicebankAssets A;
 
   // ---- templates ----
   const Jv* tpl = templatesJv->get("templates");
-  if (!tpl || tpl->t != Jv::OBJ) return std::nullopt;
+  if (!tpl || tpl->t != Jv::OBJ) {
+    return fail("invalid voicebank file " + dir +
+                "/mandarin-stage-templates.json: expected an object "
+                "field \"templates\"");
+  }
   for (const auto& kv : tpl->o) {
     if (kv.second.t != Jv::OBJ) continue;
     A.rawTemplates[kv.first] = kv.second;  // 回显拷贝
@@ -163,7 +191,11 @@ std::optional<VoicebankAssets> loadVoicebankAssets(const std::string& dir) {
         if (kv.second.t == Jv::NUM) A.g2p.symbolStretch[kv.first] = kv.second.n;
 
   // ---- lexicon ----
-  if (lexiconJv->t != Jv::OBJ) return std::nullopt;
+  if (lexiconJv->t != Jv::OBJ) {
+    return fail("invalid voicebank file " + dir +
+                "/mandarin-lexicon.json.gz: expected a JSON object mapping "
+                "lyrics to pinyin arrays");
+  }
   for (const auto& kv : lexiconJv->o) {
     if (kv.second.t != Jv::ARR) continue;
     std::vector<std::string> ps;
@@ -174,11 +206,21 @@ std::optional<VoicebankAssets> loadVoicebankAssets(const std::string& dir) {
 
   // ---- foundation ----
   const Jv* phones = foundationJv->get("phones");
-  if (!phones || phones->t != Jv::OBJ) return std::nullopt;
+  if (!phones || phones->t != Jv::OBJ) {
+    return fail("invalid voicebank file " + dir +
+                "/tts-foundation-v1.json.gz: expected an object field "
+                "\"phones\"");
+  }
   for (const auto& kv : phones->o)
     A.foundation[kv.first] = probesFromJv(&kv.second);
 
-  return A;
+  result.assets = std::move(A);
+  return result;
+}
+
+std::optional<VoicebankAssets> loadVoicebankAssets(const std::string& dir) {
+  auto result = loadVoicebankAssetsChecked(dir);
+  return std::move(result.assets);
 }
 
 std::optional<std::vector<double>> loadF64File(const std::string& path,

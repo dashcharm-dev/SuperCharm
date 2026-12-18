@@ -19,6 +19,14 @@
 - Backend boundary: `.dsc` project parsing belongs exclusively to
   `SuperCharm-Frontend`; the backend never reads project files and accepts only
   the standard request payload (stdin or HTTP `POST`) or resampler arguments.
+- Added `spectral_parameters`, `render`, and `synthesis` modules: the backend
+  now synthesizes audio from a standard request using compact vocal and
+  fricative timbre models.
+- Added `supercharm-synthesis-request-v1` JSON input, WAV PCM16 output, and
+  `SuperCharm.exe --synthesize` stdin mode.
+- Compact model format v3 stores exact floating-point cycle counts and supports
+  padded segments, allowing the same evaluator to serve both vocal and
+  fricative responses.
 - Compact timbre model files store the coefficient dtype as a readable name
   (`float32`/`float64`); validation errors report actual and supported values.
   Added `AGENTS.md` with the project's friendly-error standard.

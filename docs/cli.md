@@ -18,6 +18,18 @@ Backend requests are accepted only as:
 
 ## Modes
 
+### Standard stdin synthesis
+
+```text
+SuperCharm.exe --synthesize --voicebank <dir> \
+  --vocal-model <vocal.sctm> --fricative-model <fricative.sctm> \
+  --output <out.wav | ->
+```
+
+Reads one `supercharm-synthesis-request-v1` JSON payload from standard input
+(see [standard-request.md](standard-request.md)) and writes a 16 kHz mono
+16-bit PCM WAV. `--output -` writes binary WAV data to stdout.
+
 ### One-shot renderer
 
 ```text

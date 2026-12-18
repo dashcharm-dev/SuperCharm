@@ -1,0 +1,584 @@
+#include "supercharm/engine/synthesis_json.h"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "supercharm/engine/json.h"
+
+namespace supercharm::engine {
+namespace {
+
+const char* type_name(Jv::T type) {
+  switch (type) {
+    case Jv::NUL:
+      return "null";
+    case Jv::BOOL:
+      return "boolean";
+    case Jv::NUM:
+      return "number";
+    case Jv::STR:
+      return "string";
+    case Jv::ARR:
+      return "array";
+    case Jv::OBJ:
+      return "object";
+  }
+  return "unknown";
+}
+
+std::string describe_value(const Jv& value) {
+  switch (value.t) {
+    case Jv::NUL:
+      return "null";
+    case Jv::BOOL:
+      return value.b ? "true" : "false";
+    case Jv::NUM: {
+      char buffer[64];
+      std::snprintf(buffer, sizeof(buffer), "%.17g", value.n);
+      return buffer;
+    }
+    case Jv::STR:
+      return "\"" + value.s + "\"";
+    case Jv::ARR:
+      return "array with " + std::to_string(value.a.size()) + " elements";
+    case Jv::OBJ:
+      return "object with " + std::to_string(value.o.size()) + " fields";
+  }
+  return "unknown";
+}
+
+bool fail(std::string* error, std::string message) {
+  if (error) {
+    *error = std::move(message);
+  }
+  return false;
+}
+
+std::string field_error(const std::string& path,
+                        const char* key,
+                        const std::string& expectation,
+                        const Jv& actual) {
+  const std::string full = path.empty() ? std::string(key) : path + "." + key;
+  return "field \"" + full + "\": expected " + expectation + ", got " +
+         type_name(actual.t) + " (" + describe_value(actual) + ")";
+}
+
+bool read_required_number(const Jv& object,
+                          const char* key,
+                          const std::string& path,
+                          double& out,
+                          std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value) {
+    return fail(error,
+                "missing required field \"" +
+                    (path.empty() ? std::string(key) : path + "." + key) +
+                    "\"; expected a number");
+  }
+  if (value->t != Jv::NUM || !std::isfinite(value->n)) {
+    return fail(error, field_error(path, key, "a finite number", *value));
+  }
+  out = value->n;
+  return true;
+}
+
+bool read_optional_number(const Jv& object,
+                          const char* key,
+                          const std::string& path,
+                          double& out,
+                          std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value || value->t == Jv::NUL) {
+    return true;
+  }
+  if (value->t != Jv::NUM || !std::isfinite(value->n)) {
+    return fail(error, field_error(path, key, "a finite number", *value));
+  }
+  out = value->n;
+  return true;
+}
+
+bool read_optional_number_opt(const Jv& object,
+                              const char* key,
+                              const std::string& path,
+                              std::optional<double>& out,
+                              std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value || value->t == Jv::NUL) {
+    out.reset();
+    return true;
+  }
+  if (value->t != Jv::NUM || !std::isfinite(value->n)) {
+    return fail(error, field_error(path, key, "a finite number", *value));
+  }
+  out = value->n;
+  return true;
+}
+
+bool read_required_string(const Jv& object,
+                          const char* key,
+                          const std::string& path,
+                          std::string& out,
+                          std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value) {
+    return fail(error,
+                "missing required field \"" +
+                    (path.empty() ? std::string(key) : path + "." + key) +
+                    "\"; expected a string");
+  }
+  if (value->t != Jv::STR) {
+    return fail(error, field_error(path, key, "a string", *value));
+  }
+  out = value->s;
+  return true;
+}
+
+bool read_optional_string(const Jv& object,
+                          const char* key,
+                          const std::string& path,
+                          std::string& out,
+                          std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value || value->t == Jv::NUL) {
+    return true;
+  }
+  if (value->t != Jv::STR) {
+    return fail(error, field_error(path, key, "a string", *value));
+  }
+  out = value->s;
+  return true;
+}
+
+bool read_optional_bool(const Jv& object,
+                        const char* key,
+                        const std::string& path,
+                        bool& out,
+                        std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value || value->t == Jv::NUL) {
+    return true;
+  }
+  if (value->t != Jv::BOOL) {
+    return fail(error, field_error(path, key, "a boolean", *value));
+  }
+  out = value->b;
+  return true;
+}
+
+bool read_note(const Jv& value,
+               size_t index,
+               SynthNote& note,
+               std::string* error) {
+  const std::string path = "notes[" + std::to_string(index) + "]";
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"" + path + "\": expected an object, got " +
+                    type_name(value.t) + " (" + describe_value(value) + ")");
+  }
+  note.id = "n" + std::to_string(index);
+  if (!read_optional_string(value, "id", path, note.id, error) ||
+      !read_optional_string(value, "lyric", path, note.lyric, error) ||
+      !read_optional_number(value, "midi", path, note.midi, error) ||
+      !read_required_number(
+          value, "start_seconds", path, note.start_seconds, error) ||
+      !read_required_number(
+          value, "end_seconds", path, note.end_seconds, error) ||
+      !read_optional_number(value,
+                            "transition_left_seconds",
+                            path,
+                            note.transition_left_seconds,
+                            error) ||
+      !read_optional_number(value,
+                            "transition_right_seconds",
+                            path,
+                            note.transition_right_seconds,
+                            error) ||
+      !read_optional_number_opt(
+          value, "early_end_seconds", path, note.early_end_seconds, error) ||
+      !read_optional_number_opt(
+          value, "attack_seconds", path, note.attack_seconds, error) ||
+      !read_optional_number_opt(
+          value, "release_seconds", path, note.release_seconds, error) ||
+      !read_optional_bool(value,
+                          "put_clear_in_previous_note",
+                          path,
+                          note.put_clear_in_previous_note,
+                          error) ||
+      !read_optional_bool(value, "coda_stage", path, note.coda_stage, error)) {
+    return false;
+  }
+  return true;
+}
+
+bool read_pitch_note(const Jv& value,
+                     size_t index,
+                     SynthPitchNote& note,
+                     std::string* error) {
+  const std::string path = "pitch_notes[" + std::to_string(index) + "]";
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"" + path + "\": expected an object, got " +
+                    type_name(value.t) + " (" + describe_value(value) + ")");
+  }
+  if (!read_optional_number(value, "midi", path, note.midi, error) ||
+      !read_required_number(
+          value, "start_seconds", path, note.start_seconds, error) ||
+      !read_required_number(
+          value, "end_seconds", path, note.end_seconds, error) ||
+      !read_optional_number(value,
+                            "transition_left_seconds",
+                            path,
+                            note.transition_left_seconds,
+                            error) ||
+      !read_optional_number(value,
+                            "transition_right_seconds",
+                            path,
+                            note.transition_right_seconds,
+                            error)) {
+    return false;
+  }
+  return true;
+}
+
+bool read_voice(const Jv& value, VoiceSlotParams& voice, std::string* error) {
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"voice\": expected an object, got " +
+                    std::string(type_name(value.t)) + " (" +
+                    describe_value(value) + ")");
+  }
+  return read_optional_number(
+             value, "formant_width", "voice", voice.formant_width, error) &&
+         read_optional_number(value,
+                              "high_formant_shift",
+                              "voice",
+                              voice.high_formant_shift,
+                              error) &&
+         read_optional_number(value, "height", "voice", voice.height, error) &&
+         read_optional_bool(value,
+                            "preserve_low_harmonics",
+                            "voice",
+                            voice.preserve_low_harmonics,
+                            error) &&
+         read_optional_number(value,
+                              "first_harmonic_gain",
+                              "voice",
+                              voice.first_harmonic_gain,
+                              error) &&
+         read_optional_number(value,
+                              "second_harmonic_gain",
+                              "voice",
+                              voice.second_harmonic_gain,
+                              error) &&
+         read_optional_bool(value,
+                            "filter_follows_frequency",
+                            "voice",
+                            voice.filter_follows_frequency,
+                            error);
+}
+
+bool read_timbre_filter(const Jv& value, Gains& gains, std::string* error) {
+  if (value.t == Jv::NUL) {
+    return true;
+  }
+  if (value.t == Jv::ARR) {
+    std::vector<double> values;
+    values.reserve(value.a.size());
+    for (size_t i = 0; i < value.a.size(); i++) {
+      const Jv& item = value.a[i];
+      if (item.t != Jv::NUM || !std::isfinite(item.n)) {
+        return fail(
+            error,
+            field_error("timbre_filter", "values", "a finite number", item));
+      }
+      values.push_back(item.n);
+    }
+    if (!values.empty()) {
+      gains.isNull = false;
+      gains.harmonic = false;
+      gains.arr = std::move(values);
+    }
+    return true;
+  }
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"timbre_filter\": expected null, an array of "
+                "numbers, or an object, got " +
+                    std::string(type_name(value.t)) + " (" +
+                    describe_value(value) + ")");
+  }
+  bool harmonic = false;
+  if (!read_optional_bool(
+          value, "harmonic", "timbre_filter", harmonic, error)) {
+    return false;
+  }
+  const Jv* points = value.get("points");
+  if (!points || points->t != Jv::ARR) {
+    return fail(error,
+                "field \"timbre_filter.points\": expected an array of "
+                "filter curve points");
+  }
+  Gains parsed;
+  parsed.isNull = false;
+  parsed.harmonic = harmonic;
+  for (size_t i = 0; i < points->a.size(); i++) {
+    const std::string path = "timbre_filter.points[" + std::to_string(i) + "]";
+    const Jv& point_value = points->a[i];
+    if (point_value.t != Jv::OBJ) {
+      return fail(error,
+                  "field \"" + path + "\": expected an object, got " +
+                      std::string(type_name(point_value.t)) + " (" +
+                      describe_value(point_value) + ")");
+    }
+    FilterCurvePoint point;
+    if (!read_required_number(
+            point_value, "start_x", path, point.startX, error) ||
+        !read_required_number(
+            point_value, "peak_x", path, point.peakX, error) ||
+        !read_required_number(point_value, "end_x", path, point.endX, error) ||
+        !read_required_number(
+            point_value, "left_sharp", path, point.leftSharp, error) ||
+        !read_required_number(
+            point_value, "right_sharp", path, point.rightSharp, error) ||
+        !read_required_number(point_value, "peak", path, point.peak, error) ||
+        !read_optional_bool(
+            point_value, "increase", path, point.increase, error)) {
+      return false;
+    }
+    parsed.points.push_back(point);
+  }
+  gains = std::move(parsed);
+  return true;
+}
+
+bool read_technique(const Jv& value,
+                    size_t index,
+                    TechniqueEvent& technique,
+                    std::string* error) {
+  const std::string path = "techniques[" + std::to_string(index) + "]";
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"" + path + "\": expected an object, got " +
+                    type_name(value.t) + " (" + describe_value(value) + ")");
+  }
+  if (!read_required_string(value, "type", path, technique.type, error) ||
+      !read_optional_number(value, "start", path, technique.start, error) ||
+      !read_optional_number(value, "end", path, technique.end, error) ||
+      !read_optional_number(value, "peak", path, technique.peak, error) ||
+      !read_optional_number(value, "rate", path, technique.rate, error) ||
+      !read_optional_number(value, "phase", path, technique.phase, error) ||
+      !read_optional_number(value, "sharp", path, technique.sharp, error) ||
+      !read_optional_number(value, "peak_at", path, technique.peak_at, error) ||
+      !read_optional_bool(value, "increase", path, technique.increase, error)) {
+    return false;
+  }
+  if (const Jv* ratio = value.get("sine_ratio")) {
+    if (ratio->t != Jv::NUL) {
+      if (ratio->t != Jv::NUM || !std::isfinite(ratio->n) || ratio->n < 0.0 ||
+          ratio->n > 1.0) {
+        return fail(
+            error,
+            field_error(
+                path, "sine_ratio", "a number in the range 0-1", *ratio));
+      }
+      technique.sine_ratio = ratio->n;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+std::optional<SynthesisRequest> parse_synthesis_request_json(
+    const std::string& text, std::string* error) {
+  bool parsed = false;
+  Jv root = JParser::parse(text, parsed);
+  if (!parsed) {
+    if (error) {
+      *error = "invalid JSON request payload";
+    }
+    return std::nullopt;
+  }
+  if (root.t != Jv::OBJ) {
+    if (error) {
+      *error =
+          "invalid synthesis request: expected a JSON object at the root, "
+          "got " +
+          std::string(type_name(root.t)) + " (" + describe_value(root) + ")";
+    }
+    return std::nullopt;
+  }
+
+  std::string format;
+  if (!read_required_string(root, "format", "", format, error)) {
+    return std::nullopt;
+  }
+  if (format != kSynthesisRequestFormat) {
+    if (error) {
+      *error = "unsupported synthesis request format \"" + format +
+               "\"; supported format: \"" +
+               std::string(kSynthesisRequestFormat) + "\"";
+    }
+    return std::nullopt;
+  }
+
+  SynthesisRequest request;
+  if (!read_optional_number(
+          root, "sample_rate", "", request.sample_rate, error) ||
+      !read_optional_number(
+          root, "total_seconds", "", request.total_seconds, error) ||
+      !read_optional_number(root,
+                            "clear_consonant_gain",
+                            "",
+                            request.clear_consonant_gain,
+                            error)) {
+    return std::nullopt;
+  }
+
+  const Jv* notes = root.get("notes");
+  if (!notes || notes->t != Jv::ARR) {
+    if (error) {
+      *error = "field \"notes\": expected an array of note objects";
+    }
+    return std::nullopt;
+  }
+  request.notes.resize(notes->a.size());
+  for (size_t i = 0; i < notes->a.size(); i++) {
+    if (!read_note(notes->a[i], i, request.notes[i], error)) {
+      return std::nullopt;
+    }
+  }
+
+  if (const Jv* pitch_notes = root.get("pitch_notes")) {
+    if (pitch_notes->t != Jv::NUL) {
+      if (pitch_notes->t != Jv::ARR) {
+        if (error) {
+          *error =
+              "field \"pitch_notes\": expected an array of pitch note "
+              "objects";
+        }
+        return std::nullopt;
+      }
+      request.pitch_notes.resize(pitch_notes->a.size());
+      for (size_t i = 0; i < pitch_notes->a.size(); i++) {
+        if (!read_pitch_note(
+                pitch_notes->a[i], i, request.pitch_notes[i], error)) {
+          return std::nullopt;
+        }
+      }
+    }
+  }
+
+  if (const Jv* voice = root.get("voice")) {
+    if (voice->t != Jv::NUL && !read_voice(*voice, request.voice, error)) {
+      return std::nullopt;
+    }
+  }
+  if (const Jv* filter = root.get("timbre_filter")) {
+    if (!read_timbre_filter(*filter, request.timbre_filter, error)) {
+      return std::nullopt;
+    }
+  }
+  if (const Jv* techniques = root.get("techniques")) {
+    if (techniques->t != Jv::NUL) {
+      if (techniques->t != Jv::ARR) {
+        if (error) {
+          *error =
+              "field \"techniques\": expected an array of technique "
+              "objects";
+        }
+        return std::nullopt;
+      }
+      request.techniques.resize(techniques->a.size());
+      for (size_t i = 0; i < techniques->a.size(); i++) {
+        if (!read_technique(
+                techniques->a[i], i, request.techniques[i], error)) {
+          return std::nullopt;
+        }
+      }
+    }
+  }
+  if (const Jv* following = root.get("following_transitions")) {
+    if (following->t != Jv::NUL) {
+      if (following->t != Jv::OBJ) {
+        if (error) {
+          *error =
+              "field \"following_transitions\": expected an object keyed "
+              "by note id";
+        }
+        return std::nullopt;
+      }
+      for (const auto& entry : following->o) {
+        const std::string path = "following_transitions." + entry.first;
+        if (entry.second.t != Jv::OBJ) {
+          if (error) {
+            *error = field_error("following_transitions",
+                                 entry.first.c_str(),
+                                 "an object",
+                                 entry.second);
+          }
+          return std::nullopt;
+        }
+        FollowingTransitionParams params;
+        if (!read_optional_bool(
+                entry.second, "enabled", path, params.enabled, error) ||
+            !read_optional_string(
+                entry.second, "start_key", path, params.start_key, error) ||
+            !read_optional_string(
+                entry.second, "end_key", path, params.end_key, error) ||
+            !read_optional_number(
+                entry.second, "duration", path, params.duration, error) ||
+            !read_optional_bool(entry.second,
+                                "continues_from_left",
+                                path,
+                                params.continues_from_left,
+                                error) ||
+            !read_optional_bool(entry.second,
+                                "continues_to_right",
+                                path,
+                                params.continues_to_right,
+                                error)) {
+          return std::nullopt;
+        }
+        request.following_transitions[entry.first] = params;
+      }
+    }
+  }
+  if (const Jv* continuations = root.get("core_continuations")) {
+    if (continuations->t != Jv::NUL) {
+      if (continuations->t != Jv::OBJ) {
+        if (error) {
+          *error =
+              "field \"core_continuations\": expected an object keyed by "
+              "note id";
+        }
+        return std::nullopt;
+      }
+      for (const auto& entry : continuations->o) {
+        const std::string path = "core_continuations." + entry.first;
+        if (entry.second.t != Jv::OBJ) {
+          if (error) {
+            *error = field_error("core_continuations",
+                                 entry.first.c_str(),
+                                 "an object",
+                                 entry.second);
+          }
+          return std::nullopt;
+        }
+        CoreContinuationParams params;
+        if (!read_optional_bool(
+                entry.second, "from_left", path, params.from_left, error) ||
+            !read_optional_bool(
+                entry.second, "to_right", path, params.to_right, error)) {
+          return std::nullopt;
+        }
+        request.core_continuations[entry.first] = params;
+      }
+    }
+  }
+  return request;
+}
+
+}  // namespace supercharm::engine

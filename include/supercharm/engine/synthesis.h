@@ -1,0 +1,103 @@
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "supercharm/engine/assets.h"
+#include "supercharm/engine/compact_timbre_model.h"
+#include "supercharm/engine/spectral_parameters.h"
+
+namespace supercharm::engine {
+
+struct SynthNote {
+  std::string id;
+  std::string lyric;
+  double midi = 60.0;
+  double start_seconds = 0.0;
+  double end_seconds = 0.0;
+  double transition_left_seconds = 0.0;
+  double transition_right_seconds = 0.0;
+  bool put_clear_in_previous_note = false;
+  bool coda_stage = false;
+  std::optional<double> early_end_seconds;
+  std::optional<double> attack_seconds;
+  std::optional<double> release_seconds;
+};
+
+struct SynthPitchNote {
+  double midi = 60.0;
+  double start_seconds = 0.0;
+  double end_seconds = 0.0;
+  double transition_left_seconds = 0.0;
+  double transition_right_seconds = 0.0;
+};
+
+struct VoiceSlotParams {
+  double formant_width = 3.0;
+  double high_formant_shift = -0.2;
+  double height = 150.1;
+  bool preserve_low_harmonics = true;
+  double first_harmonic_gain = 1.32;
+  double second_harmonic_gain = 1.32;
+  bool filter_follows_frequency = false;
+};
+
+struct TechniqueEvent {
+  std::string type;
+  double start = 0.0;
+  double end = 0.0;
+  double peak = 0.0;
+  double rate = 0.0;
+  double phase = 0.0;
+  double sharp = 0.0;
+  double peak_at = 0.0;
+  double sine_ratio = 1.0;
+  bool increase = false;
+};
+
+struct FollowingTransitionParams {
+  bool enabled = false;
+  std::string start_key;
+  std::string end_key;
+  double duration = 0.0;
+  bool continues_from_left = false;
+  bool continues_to_right = false;
+};
+
+struct CoreContinuationParams {
+  bool from_left = false;
+  bool to_right = false;
+};
+
+struct SynthesisRequest {
+  double sample_rate = 16000.0;
+  double total_seconds = 0.0;
+  std::vector<SynthNote> notes;
+  std::vector<SynthPitchNote> pitch_notes;
+  VoiceSlotParams voice;
+  Gains timbre_filter;
+  std::vector<TechniqueEvent> techniques;
+  double clear_consonant_gain = 1.0;
+  std::map<std::string, FollowingTransitionParams> following_transitions;
+  std::map<std::string, CoreContinuationParams> core_continuations;
+};
+
+struct SynthesisResult {
+  double sample_rate = 16000.0;
+  std::vector<double> samples;
+  double peak = 0.0;
+  std::size_t stages = 0;
+  std::size_t notes = 0;
+};
+
+std::optional<SynthesisResult> synthesize(
+    const SynthesisRequest& request,
+    const VoicebankAssets& voicebank,
+    const CompactTimbreModel& vocal_model,
+    const CompactTimbreModel& fricative_model,
+    std::string* error = nullptr);
+
+}  // namespace supercharm::engine

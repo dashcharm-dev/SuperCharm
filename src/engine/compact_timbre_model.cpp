@@ -11,8 +11,8 @@
 namespace supercharm::engine {
 namespace {
 
-constexpr char kMagic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '2'};
-constexpr uint32_t kVersion = 2;
+constexpr char kMagic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '3'};
+constexpr uint32_t kVersion = 3;
 constexpr size_t kDTypeFieldSize = 16;
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
@@ -144,13 +144,16 @@ CompactTimbreModel CompactTimbreModel::load(const std::string& path,
         ", segment_length=" + std::to_string(info.segment_length) +
         "; expected all dimensions to be positive: " + path);
   }
-  if (info.rows != info.segments * info.segment_length) {
+  if (info.rows > info.segments * info.segment_length ||
+      info.rows <= (info.segments - 1) * info.segment_length) {
     throw std::runtime_error(
         "invalid compact timbre model segment layout: rows=" +
         std::to_string(info.rows) +
         ", segments=" + std::to_string(info.segments) +
         ", segment_length=" + std::to_string(info.segment_length) +
-        "; expected rows == segments * segment_length: " + path);
+        "; expected (segments - 1) * segment_length < rows <= segments * "
+        "segment_length: " +
+        path);
   }
   if (info.block_width <= 0 || info.cols % info.block_width != 0) {
     throw std::runtime_error(
@@ -189,7 +192,13 @@ CompactTimbreModel CompactTimbreModel::load(const std::string& path,
     model.active_bands_i64_[i] = static_cast<int64_t>(band);
   }
   for (size_t i = 0; i < active_count; ++i) {
-    model.cycles_[i] = static_cast<int64_t>(read_u32(stream, path, "cycles"));
+    const double value = read_f64(stream, path, "cycles");
+    if (!std::isfinite(value)) {
+      throw std::runtime_error("invalid compact timbre model cycles[" +
+                               std::to_string(i) + "]: got non-finite value " +
+                               std::to_string(value) + ": " + path);
+    }
+    model.cycles_[i] = value;
   }
 
   const size_t coeff_count = active_count * static_cast<size_t>(info.segments);
@@ -247,16 +256,8 @@ CompactTimbreModel CompactTimbreModel::load(const std::string& path,
   return model;
 }
 
-double CompactTimbreModel::sample_at_phase(double phase,
-                                           const double* band_weights,
-                                           double row_mult) const {
-  const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
-  const double rm = row_mult != 0.0 ? row_mult : 1.0;
-  double row_f = std::fmod((phase / kTwoPi) * row_scale * rm,
-                           static_cast<double>(info_.rows));
-  if (row_f < 0.0) {
-    row_f += static_cast<double>(info_.rows);
-  }
+double CompactTimbreModel::sample_normalized_row(
+    double row_f, const double* band_weights) const {
   const double lo = std::floor(row_f);
   const double frac = row_f - lo;
   const double hi =
@@ -274,7 +275,7 @@ double CompactTimbreModel::sample_at_phase(double phase,
     if (w == 0.0) {
       continue;
     }
-    const double omega = static_cast<double>(cycles_[i]) * omega_scale;
+    const double omega = cycles_[i] * omega_scale;
     const double sin_lo = std::sin(omega * lo);
     const double cos_lo = std::cos(omega * lo);
     const double sin_hi = std::sin(omega * hi);
@@ -289,16 +290,37 @@ double CompactTimbreModel::sample_at_phase(double phase,
   return acc;
 }
 
-std::vector<double> CompactTimbreModel::sample_at_phases(
-    const std::vector<double>& phases,
-    const std::vector<double>& band_weights,
-    double row_mult) const {
-  const size_t n = phases.size();
+double CompactTimbreModel::sample_at_phase(double phase,
+                                           const double* band_weights,
+                                           double row_mult) const {
+  const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
+  const double rm = row_mult != 0.0 ? row_mult : 1.0;
+  double row_f = std::fmod((phase / kTwoPi) * row_scale * rm,
+                           static_cast<double>(info_.rows));
+  if (row_f < 0.0) {
+    row_f += static_cast<double>(info_.rows);
+  }
+  return sample_normalized_row(row_f, band_weights);
+}
+
+double CompactTimbreModel::sample_at_row(double row_position,
+                                         const double* band_weights) const {
+  double row_f = std::fmod(row_position, static_cast<double>(info_.rows));
+  if (row_f < 0.0) {
+    row_f += static_cast<double>(info_.rows);
+  }
+  return sample_normalized_row(row_f, band_weights);
+}
+
+std::vector<double> CompactTimbreModel::sample_normalized_rows(
+    const std::vector<double>& row_positions,
+    const std::vector<double>& band_weights) const {
+  const size_t n = row_positions.size();
   const size_t cols = static_cast<size_t>(info_.cols);
   if (band_weights.size() != n * cols) {
     throw std::invalid_argument(
         "invalid band_weights: got " + std::to_string(band_weights.size()) +
-        " values for " + std::to_string(n) + " phases and " +
+        " values for " + std::to_string(n) + " sample positions and " +
         std::to_string(cols) + " bands; expected " + std::to_string(n * cols) +
         " values");
   }
@@ -315,19 +337,15 @@ std::vector<double> CompactTimbreModel::sample_at_phases(
     return ins::full(ins::Shape({1}), value, ins::DType::F64, place_);
   };
 
-  const ins::Array phases_a =
-      ins::to_array(phases, ins::Shape({ni}), ins::DType::F64, place_);
+  ins::Array row_f =
+      ins::to_array(row_positions, ins::Shape({ni}), ins::DType::F64, place_);
   const ins::Array weights_full = ins::to_array(
       band_weights, ins::Shape({ni, info_.cols}), ins::DType::F64, place_);
   const ins::Array active_idx = ins::to_array(
       active_bands_i64_, ins::Shape({active}), ins::DType::I64, place_);
   const ins::Array weights = ins::take(weights_full, active_idx, 1);
 
-  const double rm = row_mult != 0.0 ? row_mult : 1.0;
-  const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
   const ins::Array row_count_v = f64_scalar(static_cast<double>(info_.rows));
-  ins::Array row_f =
-      (phases_a / f64_scalar(kTwoPi)) * f64_scalar(row_scale * rm);
   row_f = row_f - ins::floor(row_f / row_count_v) * row_count_v;
 
   const ins::Array lo = ins::floor(row_f);
@@ -366,6 +384,38 @@ std::vector<double> CompactTimbreModel::sample_at_phases(
   const ins::Array result = ins::sum(pred * weights, 1).to(ins::CPUPlace());
   const double* data = result.data<double>();
   return std::vector<double>(data, data + n);
+}
+
+std::vector<double> CompactTimbreModel::sample_at_phases(
+    const std::vector<double>& phases,
+    const std::vector<double>& band_weights,
+    double row_mult) const {
+  const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
+  const double rm = row_mult != 0.0 ? row_mult : 1.0;
+  std::vector<double> row_positions(phases.size());
+  for (size_t i = 0; i < phases.size(); ++i) {
+    double row_f = std::fmod((phases[i] / kTwoPi) * row_scale * rm,
+                             static_cast<double>(info_.rows));
+    if (row_f < 0.0) {
+      row_f += static_cast<double>(info_.rows);
+    }
+    row_positions[i] = row_f;
+  }
+  return sample_normalized_rows(row_positions, band_weights);
+}
+
+std::vector<double> CompactTimbreModel::sample_at_rows(
+    const std::vector<double>& row_positions,
+    const std::vector<double>& band_weights) const {
+  std::vector<double> normalized(row_positions.size());
+  for (size_t i = 0; i < row_positions.size(); ++i) {
+    double row_f = std::fmod(row_positions[i], static_cast<double>(info_.rows));
+    if (row_f < 0.0) {
+      row_f += static_cast<double>(info_.rows);
+    }
+    normalized[i] = row_f;
+  }
+  return sample_normalized_rows(normalized, band_weights);
 }
 
 }  // namespace supercharm::engine

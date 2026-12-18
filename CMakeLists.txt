@@ -63,11 +63,16 @@ add_library(supercharm_core STATIC
   src/engine/planning.cpp
   src/engine/primitives.cpp
   src/engine/raster.cpp
+  src/engine/render.cpp
   src/engine/renderdeps.cpp
   src/engine/scoreplan.cpp
   src/engine/sf2player.cpp
+  src/engine/spectral_parameters.cpp
   src/engine/stagelayout.cpp
-  src/engine/voicedchain.cpp)
+  src/engine/synthesis.cpp
+  src/engine/synthesis_json.cpp
+  src/engine/voicedchain.cpp
+  src/io/wav.cpp)
 target_include_directories(supercharm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
 supercharm_enable_warnings(supercharm_core)
@@ -82,4 +87,7 @@ if(SUPERCHARM_BUILD_TESTS)
   target_link_libraries(compact_timbre_model_test PRIVATE supercharm_core)
   supercharm_enable_warnings(compact_timbre_model_test)
   add_test(NAME compact_timbre_model_test COMMAND compact_timbre_model_test)
+  add_executable(synthesis_smoke_test tests/synthesis_smoke_test.cpp)
+  target_link_libraries(synthesis_smoke_test PRIVATE supercharm_core)
+  supercharm_enable_warnings(synthesis_smoke_test)
 endif()

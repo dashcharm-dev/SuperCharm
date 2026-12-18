@@ -35,6 +35,15 @@ struct VoicebankAssets {
   std::map<std::string, FoundationProbes> foundation;
 };
 
+struct VoicebankLoadResult {
+  std::optional<VoicebankAssets> assets;
+  std::string error;
+};
+
+// Loads the four voicebank metadata files and reports which file failed when
+// unsuccessful.
+VoicebankLoadResult loadVoicebankAssetsChecked(const std::string& dir);
+
 // 四文件全成功才返回；任一读/解压/解析失败 → nullopt
 std::optional<VoicebankAssets> loadVoicebankAssets(const std::string& dir);
 
