@@ -1,4 +1,4 @@
-#include "supercharm/engine/route_a_model.h"
+#include "supercharm/engine/compact_timbre_model.h"
 
 #include "insight/insight.h"
 
@@ -11,7 +11,7 @@
 namespace supercharm::engine {
 namespace {
 
-constexpr char kMagic[8] = {'S', 'C', 'R', 'A', '0', '0', '0', '1'};
+constexpr char kMagic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '1'};
 constexpr uint32_t kVersion = 1;
 constexpr uint32_t kDTypeFloat32 = 0;
 constexpr uint32_t kDTypeFloat64 = 1;
@@ -22,7 +22,7 @@ T read_le(std::ifstream& stream) {
   unsigned char bytes[sizeof(T)];
   stream.read(reinterpret_cast<char*>(bytes), sizeof(T));
   if (!stream) {
-    throw std::runtime_error("route A model file is truncated");
+    throw std::runtime_error("compact timbre model file is truncated");
   }
   T value = 0;
   std::memcpy(&value, bytes, sizeof(T));
@@ -51,36 +51,36 @@ float read_f32(std::ifstream& stream) {
 
 int64_t checked_i64(uint64_t value, const char* name) {
   if (value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-    throw std::runtime_error(std::string("route A model field is too large: ") +
-                             name);
+    throw std::runtime_error(
+        std::string("compact timbre model field is too large: ") + name);
   }
   return static_cast<int64_t>(value);
 }
 
 }  // namespace
 
-RouteAModel RouteAModel::load(const std::string& path,
-                              const ins::Place& place) {
+CompactTimbreModel CompactTimbreModel::load(const std::string& path,
+                                            const ins::Place& place) {
   std::ifstream stream(path, std::ios::binary);
   if (!stream) {
-    throw std::runtime_error("unable to open route A model: " + path);
+    throw std::runtime_error("unable to open compact timbre model: " + path);
   }
 
   char magic[8] = {};
   stream.read(magic, sizeof(magic));
   if (!stream || std::memcmp(magic, kMagic, sizeof(magic)) != 0) {
-    throw std::runtime_error("invalid route A model magic: " + path);
+    throw std::runtime_error("invalid compact timbre model magic: " + path);
   }
   const uint32_t version = read_u32(stream);
   if (version != kVersion) {
-    throw std::runtime_error("unsupported route A model version");
+    throw std::runtime_error("unsupported compact timbre model version");
   }
   const uint32_t dtype_code = read_u32(stream);
   if (dtype_code != kDTypeFloat32 && dtype_code != kDTypeFloat64) {
-    throw std::runtime_error("unsupported route A coefficient dtype");
+    throw std::runtime_error("unsupported compact timbre coefficient dtype");
   }
 
-  RouteAModel model;
+  CompactTimbreModel model;
   model.place_ = place;
   model.info_.rows = checked_i64(read_u64(stream), "rows");
   model.info_.cols = checked_i64(read_u64(stream), "cols");
@@ -92,22 +92,26 @@ RouteAModel RouteAModel::load(const std::string& path,
   model.info_.rms_rel = read_f64(stream);
   model.info_.max_band_rel = read_f64(stream);
 
-  const RouteAInfo& info = model.info_;
+  const CompactTimbreModelInfo& info = model.info_;
   if (info.rows <= 0 || info.cols <= 0 || info.segments <= 0 ||
       info.segment_length <= 0) {
-    throw std::runtime_error("route A model has non-positive dimensions");
+    throw std::runtime_error(
+        "compact timbre model has non-positive dimensions");
   }
   if (info.rows != info.segments * info.segment_length) {
-    throw std::runtime_error("route A model segment layout is inconsistent");
+    throw std::runtime_error(
+        "compact timbre model segment layout is inconsistent");
   }
   if (info.block_width <= 0 || info.cols % info.block_width != 0) {
-    throw std::runtime_error("route A model block width is inconsistent");
+    throw std::runtime_error(
+        "compact timbre model block width is inconsistent");
   }
   if (info.active_bands < 0 || info.active_bands > info.cols) {
-    throw std::runtime_error("route A model active band count is invalid");
+    throw std::runtime_error(
+        "compact timbre model active band count is invalid");
   }
   if (!std::isfinite(info.ref_f0) || info.ref_f0 <= 0.0) {
-    throw std::runtime_error("route A model ref_f0 is invalid");
+    throw std::runtime_error("compact timbre model ref_f0 is invalid");
   }
 
   const size_t active_count = static_cast<size_t>(info.active_bands);
@@ -117,7 +121,8 @@ RouteAModel RouteAModel::load(const std::string& path,
   for (size_t i = 0; i < active_count; ++i) {
     const uint32_t band = read_u32(stream);
     if (band >= static_cast<uint64_t>(info.cols)) {
-      throw std::runtime_error("route A model active band is out of range");
+      throw std::runtime_error(
+          "compact timbre model active band is out of range");
     }
     model.active_bands_[i] = static_cast<int32_t>(band);
     model.active_bands_i64_[i] = static_cast<int64_t>(band);
@@ -135,7 +140,7 @@ RouteAModel RouteAModel::load(const std::string& path,
                              : read_f64(stream);
     if (!std::isfinite(value)) {
       throw std::runtime_error(
-          "route A model contains non-finite c1 coefficient");
+          "compact timbre model contains non-finite c1 coefficient");
     }
     model.c1_[i] = value;
   }
@@ -145,12 +150,12 @@ RouteAModel RouteAModel::load(const std::string& path,
                              : read_f64(stream);
     if (!std::isfinite(value)) {
       throw std::runtime_error(
-          "route A model contains non-finite c2 coefficient");
+          "compact timbre model contains non-finite c2 coefficient");
     }
     model.c2_[i] = value;
   }
   if (stream.peek() != std::ifstream::traits_type::eof()) {
-    throw std::runtime_error("route A model has trailing data");
+    throw std::runtime_error("compact timbre model has trailing data");
   }
 
   const ins::Shape coeff_shape({info.segments, info.active_bands});
@@ -176,9 +181,9 @@ RouteAModel RouteAModel::load(const std::string& path,
   return model;
 }
 
-double RouteAModel::sample_at_phase(double phase,
-                                    const double* band_weights,
-                                    double row_mult) const {
+double CompactTimbreModel::sample_at_phase(double phase,
+                                           const double* band_weights,
+                                           double row_mult) const {
   const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
   const double rm = row_mult != 0.0 ? row_mult : 1.0;
   double row_f = std::fmod((phase / kTwoPi) * row_scale * rm,
@@ -218,7 +223,7 @@ double RouteAModel::sample_at_phase(double phase,
   return acc;
 }
 
-std::vector<double> RouteAModel::sample_at_phases(
+std::vector<double> CompactTimbreModel::sample_at_phases(
     const std::vector<double>& phases,
     const std::vector<double>& band_weights,
     double row_mult) const {

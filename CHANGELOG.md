@@ -7,10 +7,9 @@
 - Added architecture, CLI, asset-cache, and branch-edition documentation.
 - Added a CMake skeleton that requires Insight7 and builds `supercharm_core`
   on CPU.
-- Added the route A NumPy prototype for fitting compact segmented-sinusoid
-  timbre parameters from legacy acceleration matrices and evaluating them on
-  demand.
+- Added the NumPy prototype for fitting compact segmented-sinusoid timbre
+  parameters from legacy acceleration matrices and evaluating them on demand.
 - Added the Paddle-style pre-commit/lint configuration baseline.
-- Added route A `.scra` binary export, the `RouteAModel` Insight7 evaluator
-  (scalar and batched paths), device-selection helpers, a `SuperCharm` CLI
-  entry (`--version`, `--list-devices`), and CTest coverage.
+- Added compact timbre model `.sctm` binary export, the `CompactTimbreModel`
+  Insight7 evaluator (scalar and batched paths), device-selection helpers, a
+  `SuperCharm` CLI entry (`--version`, `--list-devices`), and CTest coverage.

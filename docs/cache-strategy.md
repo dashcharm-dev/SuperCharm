@@ -15,9 +15,9 @@ inside a process; they are never persisted as acceleration-matrix cache files.
 
 The `original` branch keeps the original files for faithful baseline behavior.
 
-`tools/proto/route_a_prototype.py --binary-out <file.scra>` exports the compact
-route A model; see [route-a-model.md](route-a-model.md) for the binary layout
-and evaluator contract.
+`tools/proto/fit_compact_timbre_model.py --binary-out <file.sctm>` exports the
+compact timbre model; see [compact-timbre-model.md](compact-timbre-model.md)
+for the binary layout and evaluator contract.
 
 ## Shared assets
 

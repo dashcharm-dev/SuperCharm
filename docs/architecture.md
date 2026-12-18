@@ -30,11 +30,11 @@ f0, phase, envelopes, technique events
 normalization, lane mixing, instrument rows, WAV output
 ```
 
-### Route A: compact timbre response computed on demand
+### Compact timbre response computed on demand
 
 The `main` branch does not store precomputed 512 MB / 94 MB acceleration
 matrices on disk. The timbre spectral response is represented by compact
-parameters and evaluated during synthesis (route A).
+parameters and evaluated during synthesis.
 
 The compact representation is intentionally suitable for NumPy and Insight7:
 
@@ -44,8 +44,8 @@ The compact representation is intentionally suitable for NumPy and Insight7:
 - no per-sample recursive filter state is required by the response layer.
 
 The prototype used to validate the model lives in
-`tools/proto/route_a_prototype.py`. The original acceleration-matrix files
-remain available in the `original` branch as the behavioral baseline.
+`tools/proto/fit_compact_timbre_model.py`. The original acceleration-matrix
+files remain available in the `original` branch as the behavioral baseline.
 
 ## Execution and scheduling
 

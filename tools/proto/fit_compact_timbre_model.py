@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Route A prototype: fit a compact on-the-fly spectral response model.
+"""Fit a compact on-the-fly spectral response model.
 
 The input is the legacy block-major vocal acceleration matrix
 (8-byte header + 64000 x 1000 float64 values).  The output is a compact
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-BINARY_MAGIC = b"SCRA0001"
+BINARY_MAGIC = b"SCTM0001"
 BINARY_VERSION = 1
 BINARY_DTYPE_CODES = {"float32": 0, "float64": 1}
 
@@ -107,7 +107,7 @@ def fit_model(
     )
 
 
-def write_binary_model(
+def write_compact_model(
     path: Path,
     *,
     rows: int,
@@ -190,7 +190,7 @@ def main() -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     np.savez(
         args.out,
-        format=np.array("supercharm-route-a-v1"),
+        format=np.array("supercharm-compact-timbre-v1"),
         rows=np.int64(args.rows),
         cols=np.int64(args.cols),
         block_width=np.int64(args.block_width),
@@ -208,7 +208,7 @@ def main() -> None:
 
     if args.binary_out is not None:
         args.binary_out.parent.mkdir(parents=True, exist_ok=True)
-        write_binary_model(
+        write_compact_model(
             args.binary_out,
             rows=args.rows,
             cols=args.cols,

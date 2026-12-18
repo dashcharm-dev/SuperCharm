@@ -9,7 +9,7 @@
 
 namespace supercharm::engine {
 
-struct RouteAInfo {
+struct CompactTimbreModelInfo {
   int64_t rows = 0;
   int64_t cols = 0;
   int64_t block_width = 0;
@@ -21,12 +21,12 @@ struct RouteAInfo {
   double max_band_rel = 0.0;
 };
 
-class RouteAModel {
+class CompactTimbreModel {
  public:
-  static RouteAModel load(const std::string& path,
-                          const ins::Place& place = ins::CPUPlace());
+  static CompactTimbreModel load(const std::string& path,
+                                 const ins::Place& place = ins::CPUPlace());
 
-  const RouteAInfo& info() const { return info_; }
+  const CompactTimbreModelInfo& info() const { return info_; }
   const std::vector<int32_t>& active_bands() const { return active_bands_; }
   const std::vector<int64_t>& cycles() const { return cycles_; }
   const ins::Place& place() const { return place_; }
@@ -40,7 +40,7 @@ class RouteAModel {
                                        double row_mult = 1.0) const;
 
  private:
-  RouteAInfo info_;
+  CompactTimbreModelInfo info_;
   std::vector<int32_t> active_bands_;
   std::vector<int64_t> cycles_;
   std::vector<double> c1_;

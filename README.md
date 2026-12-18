@@ -53,7 +53,8 @@ Large shared assets are referenced by `assets/manifest.json` and stored in a loc
 - [`docs/cli.md`](docs/cli.md)
 - [`docs/cache-strategy.md`](docs/cache-strategy.md)
 - [`docs/editions.md`](docs/editions.md)
-- [`tools/proto/route_a_prototype.py`](tools/proto/route_a_prototype.py)
+- [`docs/compact-timbre-model.md`](docs/compact-timbre-model.md)
+- [`tools/proto/fit_compact_timbre_model.py`](tools/proto/fit_compact_timbre_model.py)
 
 ## Status
 

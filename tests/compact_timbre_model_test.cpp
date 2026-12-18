@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "insight/init.h"
-#include "supercharm/engine/route_a_model.h"
+#include "supercharm/engine/compact_timbre_model.h"
 
 namespace {
 
@@ -39,7 +39,7 @@ void write_header(std::ofstream& stream,
                   uint64_t block_width,
                   uint64_t segments,
                   uint64_t active_bands) {
-  const char magic[8] = {'S', 'C', 'R', 'A', '0', '0', '0', '1'};
+  const char magic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '1'};
   stream.write(magic, sizeof(magic));
   write_u32(stream, 1);
   write_u32(stream, 0);
@@ -55,8 +55,8 @@ void write_header(std::ofstream& stream,
 }
 
 std::filesystem::path synthetic_model_path() {
-  const std::filesystem::path path =
-      std::filesystem::temp_directory_path() / "supercharm_route_a_test.scra";
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     "supercharm_compact_timbre_test.sctm";
   std::ofstream stream(path, std::ios::binary | std::ios::trunc);
   write_header(stream, 8, 3, 3, 2, 2);
   write_u32(stream, 0);
@@ -133,9 +133,9 @@ int main(int argc, char** argv) {
       remove_after = true;
     }
 
-    const supercharm::engine::RouteAModel model =
-        supercharm::engine::RouteAModel::load(model_path.string(),
-                                              ins::CPUPlace());
+    const supercharm::engine::CompactTimbreModel model =
+        supercharm::engine::CompactTimbreModel::load(model_path.string(),
+                                                     ins::CPUPlace());
     const auto& info = model.info();
     if (argc > 1) {
       std::cout << "loaded " << model_path.string() << ": rows=" << info.rows
@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
     }
     return 0;
   } catch (const std::exception& error) {
-    std::cerr << "route_a_model_test failed: " << error.what() << "\n";
+    std::cerr << "compact_timbre_model_test failed: " << error.what() << "\n";
     return 1;
   }
 }
