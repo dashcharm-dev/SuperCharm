@@ -15,6 +15,19 @@ separate `SuperCharm-Frontend` repository.
 - Follow `.clang-format` and the pre-commit lint stack pinned in
   `.pre-commit-config.yaml`.
 
+## Project file boundary
+
+- The backend must never detect, read, parse, or otherwise handle `.dsc`
+  project files or the frontend's internal project-row schema.
+- Project files belong to `SuperCharm-Frontend`. The frontend parses a project
+  into parameters and submits the backend's standard request format; the same
+  standard request format is engine-facing and not tied to any project file
+  dialect.
+- The backend accepts only its standard request payload through stdin or HTTP
+  `POST`, plus UTAU/OpenUtau external-resampler arguments for `--resampler`.
+- Do not port frontend-only project mapping, `.dsc` parsing, or legacy editor
+  row-format modules into this repository.
+
 ## Error messages
 
 Error messages are part of the UX. Apply these rules to runtime errors,

@@ -77,8 +77,8 @@ struct LayoutStageInput {
   bool hasPreVoicedGeo = false;
   double preVoicedGeo = 0;
   bool usesResolvedClearExtent = false;
-  bool continuesFromLeft =
-      false;  // dsc「继续」（chainInput 透传，buildStageLayout 不读）
+  bool continuesFromLeft = false;  // continuation flag from the request (passed
+                                   // through, not read by buildStageLayout)
   bool continuesToRight = false;
   std::vector<EnvAnchor> volumeEnvelope;  // null → 空
   // ---- 批4h：buildPlan 专用字段（buildStageLayout 不读，仅供 buildPlan
@@ -89,7 +89,7 @@ struct LayoutStageInput {
   std::optional<double> startControlTime, endControlTime;  // 长名（优先）
   std::optional<double> startControlFrequency,
       endControlFrequency;                   // 长名（优先）
-  std::optional<double> sct, ect, scf, ecf;  // dsc 短名（回落）
+  std::optional<double> sct, ect, scf, ecf;  // short-name fallback aliases
   std::optional<double> attackSeconds, releaseSeconds, noteDurationSeconds;
   std::optional<double> beatToSec;
   bool ftFromSegment = false;  // === true

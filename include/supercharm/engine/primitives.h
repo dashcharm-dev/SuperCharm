@@ -1,7 +1,7 @@
 // engine/primitives.h —— ④b 引擎 C++ 移植·第 1 批（纯数学原语）
 //
-// 来源：E:\code\AllSing\runtime\offline-engine.js（R4015 纯 JS 引擎，与 .NET
-// Dsc.Core 位级对齐） 原则：函数名与 JS
+// 来源：E:\code\AllSing\runtime\offline-engine.js（参考引擎，位级对齐）
+// 原则：函数名与 JS
 // 保持一致，数值语义逐条对齐（见下）；只移植默认路径（env
 // 实验开关在发行形态固化）。
 //

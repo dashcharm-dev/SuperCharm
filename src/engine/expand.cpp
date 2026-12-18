@@ -133,7 +133,7 @@ std::optional<std::vector<ExpandStage>> expandNoteStagesFromBaked(
                    ? std::optional<std::vector<EnvAnchor>>(seg.vol)
                    : std::nullopt;
       st.volumeEnvelope = st.vol;  // vol.length >= 2 ? vol : null
-      st.kind = 1;  // kind=1 ⇒ adapter 发 baked:true + continuationFromDsc:true
+      st.kind = 1;                 // kind=1 ⇒ pre-expanded baked path
       stages.push_back(std::move(st));
     }
     perNote.push_back({n, std::move(stages)});

@@ -64,8 +64,6 @@ add_library(supercharm_core STATIC
   src/engine/primitives.cpp
   src/engine/raster.cpp
   src/engine/renderdeps.cpp
-  src/engine/rowmapper.cpp
-  src/engine/rowui.cpp
   src/engine/scoreplan.cpp
   src/engine/sf2player.cpp
   src/engine/stagelayout.cpp

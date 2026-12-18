@@ -6,12 +6,18 @@ SuperCharm is a backend-only executable. It provides synthesis, a resident
 HTTP daemon, and a lightweight client for UTAU/OpenUtau style resampler calls.
 The editor UI lives in the separate `SuperCharm-Frontend` repository.
 
+The backend does not detect, read, or parse `.dsc` project files. Project
+loading and `.dsc` parsing belong to `SuperCharm-Frontend`; the frontend
+translates a project into the backend's standard request format. The backend
+accepts only that standard request format through stdin or HTTP POST (plus the
+UTAU/OpenUtau external-resampler argument convention for `--resampler`).
+
 ## Synthesis pipeline
 
 The singing synthesis backend follows the Dashichang reconstruction pipeline:
 
 ```text
-project (.dsc) or resampler arguments
+standard request (stdin or HTTP POST) or resampler arguments
         |
         v
 phoneme planning / templates / G2P

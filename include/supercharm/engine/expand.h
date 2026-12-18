@@ -3,9 +3,9 @@
 // expandSyllableStages：lyric → 模板 stage
 // 记录（volumeEnvelope/continuesFromLeft/ToRight 派生） expandNoteStages
 // ：notes × 模板 → stageRecords（assembleNoteStages 装配）
-// expandNoteStagesFromBaked：dsc 烘焙核心段 → stageRecords（TYPE_MAP 默认两条）
-// assembleNoteStages  ：CODA_ZERO（默认开）+ 逐 note 入列 + 跨 note
-// 过度声带音插入（FT_SAMELYRIC 默认开）
+// expandNoteStagesFromBaked：pre-expanded baked core segments →
+// stageRecords（TYPE_MAP 默认两条） assembleNoteStages  ：CODA_ZERO（默认开）+
+// 逐 note 入列 + 跨 note 过度声带音插入（FT_SAMELYRIC 默认开）
 //
 // 默认路径固化（env
 // 实验开关全部取默认）：CODA_ZERO=true、ZERO_BORROW=true、BORROW_RATIO=0.5、
@@ -102,7 +102,7 @@ std::optional<std::vector<ExpandStage>> expandNoteStages(
     const ExpandLexicon& lexicon,
     const FtFlags& ftFlags);
 
-// ---------- 烘焙段（dsc `发音详细参数.核心发音小段数组` 一项）----------
+// ---------- 预展开核心段（一项）----------
 struct BakedSeg {
   bool hasStartKey = false;
   std::string startKey;  // '开始音标'
@@ -118,7 +118,7 @@ struct BakedSeg {
   std::optional<double> sct, scf, ect, ecf;  // 控制点（缺 → 0.3/-0.1/-0.3/0.1）
   std::optional<std::string> startInfluencer, endInfluencer;
   std::optional<double> startInfluence, endInfluence;
-  std::vector<EnvAnchor> vol;  // readDscmVolumeEnvelope 结果（缺 → 空）
+  std::vector<EnvAnchor> vol;  // pre-expanded volume envelope（缺 → 空）
 };
 
 struct BakedNote {

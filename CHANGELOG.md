@@ -14,8 +14,11 @@
   Insight7 evaluator (scalar and batched paths), device-selection helpers, a
   `SuperCharm` CLI entry (`--version`, `--list-devices`), and CTest coverage.
 - Ported the non-matrix engine foundation modules (planning, expansion,
-  envelopes, pitch, rasterization, lane environment, row mapping, assets, SF2
-  playback) into `supercharm::engine`.
+  envelopes, pitch, rasterization, lane environment, assets, SF2 playback)
+  into `supercharm::engine`.
+- Backend boundary: `.dsc` project parsing belongs exclusively to
+  `SuperCharm-Frontend`; the backend never reads project files and accepts only
+  the standard request payload (stdin or HTTP `POST`) or resampler arguments.
 - Compact timbre model files store the coefficient dtype as a readable name
   (`float32`/`float64`); validation errors report actual and supported values.
   Added `AGENTS.md` with the project's friendly-error standard.

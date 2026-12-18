@@ -2,6 +2,20 @@
 
 `SuperCharm.exe` is a single backend executable with three execution modes.
 
+## Input boundary
+
+The backend never reads, detects, or parses `.dsc` project files or the
+frontend's internal project schema. Project files are parsed by
+`SuperCharm-Frontend`, which converts them into the backend's standard request
+format.
+
+Backend requests are accepted only as:
+
+- the standard request payload on standard input (`stdin`), or
+- the standard request payload in an HTTP `POST` body sent to the daemon, or
+- UTAU/OpenUtau external-resampler arguments for the one-shot/client resampler
+  modes.
+
 ## Modes
 
 ### One-shot renderer
