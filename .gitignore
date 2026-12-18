@@ -1,0 +1,20 @@
+# Build outputs
+/build/
+/out/
+/cmake-build-*/
+
+# Local asset cache
+/assets/cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.ruff_cache/
+
+# IDE and local files
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

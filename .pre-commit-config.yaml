@@ -1,0 +1,89 @@
+exclude: |
+  (?x)^(
+    third_party/.+|
+    build/.+|
+    assets/cache/.+
+  )$
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.4.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: https://github.com/Lucas-C/pre-commit-hooks.git
+    rev: v1.5.1
+    hooks:
+      - id: remove-crlf
+      - id: remove-tabs
+        name: Tabs remover (C++)
+        files: \.(c|cc|cxx|cpp|cu|h|cuh|hpp|hxx|xpu|kps)$
+        args: [--whitespaces-count, '2']
+      - id: remove-tabs
+        name: Tabs remover (Python)
+        files: (.*\.(py|bzl)|BUILD|.*\.BUILD|WORKSPACE)$
+        args: [--whitespaces-count, '4']
+      - id: remove-tabs
+        name: Tabs remover (Shell)
+        files: \.sh$
+        args: [--whitespaces-count, '4']
+  - repo: https://github.com/PFCCLab/typos-pre-commit-mirror.git
+    rev: v1.48.0
+    hooks:
+      - id: typos
+        args: [--force-exclude]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.0
+    hooks:
+      - id: ruff-check
+        args: [--fix, --exit-non-zero-on-fix, --no-cache]
+      - id: ruff-format
+        types_or: [python, pyi, jupyter, markdown]
+  - repo: local
+    hooks:
+      - id: clang-format
+        name: clang-format
+        description: Format files with ClangFormat.
+        entry: clang-format -i
+        language: python
+        language_version: python3
+        additional_dependencies:
+          - clang-format==13.0.0
+        files: \.(c|cc|cxx|cpp|cu|h|cuh|hpp|hxx|xpu|kps)$
+  - repo: local
+    hooks:
+      - id: cpplint
+        name: cpplint
+        description: Check C++ code style using cpplint.py.
+        entry: cpplint
+        language: python
+        language_version: python3
+        additional_dependencies:
+          - cpplint==1.6.0
+        files: \.(cc|cxx|cpp|cu|cuh|h|hpp|hxx)$
+        args:
+          - --extensions=cc,cxx,cpp,cu,cuh,h,hpp,hxx,kps
+          - --filter=-readability/fn_size,-build/include_what_you_use,-build/c++11,-whitespace/parens
+          - --quiet
+  - repo: https://github.com/cheshirekow/cmake-format-precommit
+    rev: v0.6.13
+    hooks:
+      - id: cmake-format
+  - repo: https://github.com/PFCCLab/cmake-lint-paddle
+    rev: v1.5.1
+    hooks:
+      - id: cmakelint
+        args: [--config=./tools/codestyle/.cmakelintrc]
+  - repo: https://github.com/PFCCLab/yamlfmt-pre-commit-mirror.git
+    rev: v0.21.0
+    hooks:
+      - id: yamlfmt
+        files: |
+          (?x)^(
+            \.github/.+\.(yaml|yml)|
+            \.pre-commit-config\.yaml|
+            \.yamlfmt
+          )$
