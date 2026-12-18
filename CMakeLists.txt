@@ -117,6 +117,7 @@ add_library(
   src/engine/assets.cpp
   src/engine/buildplan.cpp
   src/engine/compact_timbre_model.cpp
+  src/engine/device_batcher.cpp
   src/engine/device_selection.cpp
   src/engine/envelope.cpp
   src/engine/expand.cpp
@@ -186,6 +187,11 @@ if(SUPERCHARM_BUILD_TESTS)
                                                GTest::gtest_main)
   supercharm_enable_warnings(resampler_test)
   gtest_discover_tests(resampler_test DISCOVERY_MODE PRE_TEST)
+  add_executable(device_batcher_test tests/device_batcher_test.cpp)
+  target_link_libraries(device_batcher_test PRIVATE supercharm_core
+                                                    GTest::gtest_main)
+  supercharm_enable_warnings(device_batcher_test)
+  gtest_discover_tests(device_batcher_test DISCOVERY_MODE PRE_TEST)
   add_executable(synthesis_smoke_test tests/synthesis_smoke_test.cpp)
   target_link_libraries(synthesis_smoke_test PRIVATE supercharm_core)
   supercharm_enable_warnings(synthesis_smoke_test)
@@ -207,7 +213,7 @@ endif()
 set(_supercharm_runtime_targets SuperCharm)
 if(SUPERCHARM_BUILD_TESTS)
   list(APPEND _supercharm_runtime_targets compact_timbre_model_test
-       resampler_test synthesis_smoke_test)
+       resampler_test device_batcher_test synthesis_smoke_test)
 endif()
 
 if(TARGET insight_cpu_backend)

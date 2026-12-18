@@ -55,14 +55,17 @@ files remain available in the `original` branch as the behavioral baseline.
 
 ## Execution and scheduling
 
-The backend daemon owns a request queue and one worker thread per selected
-device. Incoming HTTP requests are collected over a short configurable
-batching window (`--scheduler-window-ms`) and dispatched to the least-loaded
-device using estimated sample/stage workload. Each device worker processes its
-queue serially; devices run in parallel. Inside a synthesis job the engine
-already batches timbre-response evaluation (512 events per call). Whole-request
-dispatch preserves run boundaries used by normalization, so the scheduler does
-not split arbitrary samples across jobs.
+The backend daemon owns a request queue and per-device worker pools. Incoming
+HTTP requests are collected over a short configurable batching window
+(`--scheduler-window-ms`) and dispatched to the least-loaded device using
+estimated sample/stage workload. Each device runs `--workers-per-device`
+worker threads (default 2) and merges timbre-response model evaluations from
+concurrent requests on that device/model through a cross-request micro-batcher
+(`--micro-batch-window-ms`, default 1 ms, up to 2048 rows per batch); devices
+run in parallel. Inside a synthesis job the engine already batches
+timbre-response evaluation (512 events per call). Whole-request dispatch
+preserves run boundaries used by normalization, so the scheduler does not
+split arbitrary samples across jobs.
 
 Scheduling properties:
 

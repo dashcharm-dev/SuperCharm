@@ -163,7 +163,8 @@ std::optional<std::vector<double>> render_voice(
     const PitchEvaluator& pitch,
     const CompactTimbreModel& vocal_model,
     const CompactTimbreModel& fricative_model,
-    std::string* error) {
+    std::string* error,
+    const TimbreResponseEvaluator* evaluator) {
   const auto fail = [&](std::string message) {
     if (error) {
       *error = std::move(message);
@@ -236,9 +237,9 @@ std::optional<std::vector<double>> render_voice(
       const bool want_phase = kTrillPhase && technique.sine_ratio >= 1.0;
       double random_state = technique.phase * 1e6 +
                             std::round(technique.rate * 1e4) + 2654435769.0;
-      const long long first_i = static_cast<long long>(first);
-      const long long last_i = static_cast<long long>(last);
-      for (long long i = first_i; i < last_i; i++) {
+      const int64_t first_i = static_cast<int64_t>(first);
+      const int64_t last_i = static_cast<int64_t>(last);
+      for (int64_t i = first_i; i < last_i; i++) {
         const double local_time = (i - first_i) / kSampleRate;
         const double phase = rate * local_time * kRateMul + phase_beats;
         const double sine = std::sin(TWO_PI * phase);
@@ -299,10 +300,10 @@ std::optional<std::vector<double>> render_voice(
                               kSampleRate)));
       const double sharp = technique.sharp;
       const bool use_cos = (!(sharp > 0) || std::fabs(sharp - 1.0) < 1e-9);
-      const long long first_i = static_cast<long long>(first);
-      const long long last_i = static_cast<long long>(last);
-      const long long peak_i = static_cast<long long>(peak);
-      for (long long i = first_i; i < last_i; i++) {
+      const int64_t first_i = static_cast<int64_t>(first);
+      const int64_t last_i = static_cast<int64_t>(last);
+      const int64_t peak_i = static_cast<int64_t>(peak);
+      for (int64_t i = first_i; i < last_i; i++) {
         const double x = (i < peak_i)
                              ? static_cast<double>(i - first_i) /
                                    static_cast<double>(peak_i - first_i)
@@ -383,8 +384,8 @@ std::optional<std::vector<double>> render_voice(
   tables.voiced_control = std::move(*voiced_control);
   tables.cf_control = std::move(*cf_control);
 
-  auto render_out =
-      render(render_plan, tables, vocal_model, fricative_model, &morph_ctl);
+  auto render_out = render(
+      render_plan, tables, vocal_model, fricative_model, &morph_ctl, evaluator);
   if (!render_out.has_value()) {
     return fail("failed to render synthesis output");
   }
@@ -398,7 +399,8 @@ std::optional<SynthesisResult> synthesize(
     const VoicebankAssets& voicebank,
     const CompactTimbreModel& vocal_model,
     const CompactTimbreModel& fricative_model,
-    std::string* error) {
+    std::string* error,
+    const TimbreResponseEvaluator* evaluator) {
   const auto fail = [&](std::string message) {
     if (error) {
       *error = std::move(message);
@@ -639,7 +641,8 @@ std::optional<SynthesisResult> synthesize(
                           pitch,
                           vocal_model,
                           fricative_model,
-                          &render_error);
+                          &render_error,
+                          evaluator);
   if (!mix.has_value()) {
     return fail(render_error.empty() ? "synthesis failed" : render_error);
   }

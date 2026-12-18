@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -35,11 +36,17 @@ struct RenderOut {
   std::vector<double> mix;
 };
 
+using TimbreResponseEvaluator =
+    std::function<std::vector<double>(const CompactTimbreModel& model,
+                                      std::vector<double> rows,
+                                      std::vector<double> weights)>;
+
 std::optional<RenderOut> render(
     const RenderPlan& plan,
     const RenderTables& tables,
     const CompactTimbreModel& vocal_model,
     const CompactTimbreModel& fricative_model,
-    const std::map<double, MorphCtl>* stage_morph_ctl);
+    const std::map<double, MorphCtl>* stage_morph_ctl,
+    const TimbreResponseEvaluator* evaluator = nullptr);
 
 }  // namespace supercharm::engine

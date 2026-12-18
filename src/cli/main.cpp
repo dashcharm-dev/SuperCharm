@@ -34,6 +34,7 @@
 #include "supercharm/core/version.h"
 #include "supercharm/engine/assets.h"
 #include "supercharm/engine/compact_timbre_model.h"
+#include "supercharm/engine/device_batcher.h"
 #include "supercharm/engine/device_selection.h"
 #include "supercharm/engine/json.h"
 #include "supercharm/engine/resampler.h"
@@ -69,6 +70,8 @@ struct CliOptions {
   std::string fricative_model_path;
   std::string output_path;
   int scheduler_window_ms = 2;
+  int micro_batch_window_ms = 1;
+  int workers_per_device = 2;
   int idle_exit_seconds = 0;
   bool resampler_only = false;
   std::vector<std::string> positional;
@@ -100,8 +103,11 @@ void print_usage(std::ostream& out) {
       << "  --port <port>                Daemon or client port (default 8693)\n"
       << "  --device <spec>              auto | gpu | gpu:N | cpu:0 (default "
          "auto)\n"
-      << "  --scheduler-window-ms <ms>   Daemon batching window in "
-         "milliseconds "
+      << "  --scheduler-window-ms <ms>   Daemon request batching window in "
+         "milliseconds (default 2)\n"
+      << "  --micro-batch-window-ms <ms> Per-device response batch window in "
+         "milliseconds (default 1)\n"
+      << "  --workers-per-device <n>     Synthesis workers per device "
          "(default 2)\n"
       << "  --resampler-only             Daemon mode without synthesis "
          "voicebanks (resampler endpoint only)\n"
@@ -212,6 +218,40 @@ CliOptions parse_args(int argc, char** argv) {
             "\"; expected an integer in the range 0-1000");
       }
       options.scheduler_window_ms = window;
+    } else if (arg == "--micro-batch-window-ms") {
+      const std::string value = require_value(argc, argv, i, arg);
+      size_t consumed = 0;
+      int window = 0;
+      try {
+        window = std::stoi(value, &consumed);
+      } catch (const std::exception&) {
+        throw std::invalid_argument(
+            "invalid --micro-batch-window-ms value \"" + value +
+            "\"; expected an integer in the range 0-100");
+      }
+      if (consumed != value.size() || window < 0 || window > 100) {
+        throw std::invalid_argument(
+            "invalid --micro-batch-window-ms value \"" + value +
+            "\"; expected an integer in the range 0-100");
+      }
+      options.micro_batch_window_ms = window;
+    } else if (arg == "--workers-per-device") {
+      const std::string value = require_value(argc, argv, i, arg);
+      size_t consumed = 0;
+      int workers = 0;
+      try {
+        workers = std::stoi(value, &consumed);
+      } catch (const std::exception&) {
+        throw std::invalid_argument(
+            "invalid --workers-per-device value \"" + value +
+            "\"; expected an integer in the range 1-64");
+      }
+      if (consumed != value.size() || workers < 1 || workers > 64) {
+        throw std::invalid_argument(
+            "invalid --workers-per-device value \"" + value +
+            "\"; expected an integer in the range 1-64");
+      }
+      options.workers_per_device = workers;
     } else if (arg == "--auth-token-file") {
       options.auth_token_file = require_value(argc, argv, i, arg);
     } else if (arg == "--assets-dir") {
@@ -890,7 +930,8 @@ struct DaemonDevice {
   std::mutex mutex;
   std::condition_variable cv;
   std::deque<std::shared_ptr<DaemonJob>> queue;
-  std::thread worker;
+  std::vector<std::thread> workers;
+  std::unique_ptr<supercharm::engine::DeviceBatcher> batcher;
   std::atomic<int64_t> load{0};
 };
 
@@ -971,54 +1012,65 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
 
   for (const auto& device_ptr : state->devices) {
     DaemonDevice* device = device_ptr.get();
-    device->worker = std::thread([state, device]() {
-      for (;;) {
-        std::shared_ptr<DaemonJob> job;
-        {
-          std::unique_lock<std::mutex> lock(device->mutex);
-          device->cv.wait(lock, [&] {
-            return state->stop.load() || !device->queue.empty();
-          });
-          if (device->queue.empty()) {
-            if (state->stop.load()) {
-              return;
+    auto* batcher = device->batcher.get();
+    supercharm::engine::TimbreResponseEvaluator evaluator =
+        [batcher](const supercharm::engine::CompactTimbreModel& model,
+                  std::vector<double> rows,
+                  std::vector<double> weights) {
+          return batcher->evaluate(model, std::move(rows), std::move(weights));
+        };
+    const int worker_count = (std::max)(1, state->options.workers_per_device);
+    for (int worker_index = 0; worker_index < worker_count; ++worker_index) {
+      device->workers.emplace_back([state, device, evaluator]() {
+        for (;;) {
+          std::shared_ptr<DaemonJob> job;
+          {
+            std::unique_lock<std::mutex> lock(device->mutex);
+            device->cv.wait(lock, [&] {
+              return state->stop.load() || !device->queue.empty();
+            });
+            if (device->queue.empty()) {
+              if (state->stop.load()) {
+                return;
+              }
+              continue;
             }
-            continue;
+            job = device->queue.front();
+            device->queue.pop_front();
           }
-          job = device->queue.front();
-          device->queue.pop_front();
-        }
-        std::optional<supercharm::engine::SynthesisResult> result;
-        std::string error;
-        try {
-          const auto& bank = state->banks[job->bank_index];
-          result = supercharm::engine::synthesize(
-              job->request,
-              bank.voicebank,
-              *device->vocal_models[job->bank_index],
-              *device->fricative_models[job->bank_index],
-              &error);
-        } catch (const std::exception& exception) {
-          error = exception.what();
-        } catch (...) {
-          error = "unknown synthesis error";
-        }
-        device->load.fetch_sub(estimate_job_units(job->request),
-                               std::memory_order_relaxed);
-        {
-          std::lock_guard<std::mutex> lock(job->mutex);
-          job->completed = true;
-          if (result.has_value()) {
-            job->ok = true;
-            job->result = std::move(*result);
-          } else {
-            job->ok = false;
-            job->error = error;
+          std::optional<supercharm::engine::SynthesisResult> result;
+          std::string error;
+          try {
+            const auto& bank = state->banks[job->bank_index];
+            result = supercharm::engine::synthesize(
+                job->request,
+                bank.voicebank,
+                *device->vocal_models[job->bank_index],
+                *device->fricative_models[job->bank_index],
+                &error,
+                &evaluator);
+          } catch (const std::exception& exception) {
+            error = exception.what();
+          } catch (...) {
+            error = "unknown synthesis error";
           }
+          device->load.fetch_sub(estimate_job_units(job->request),
+                                 std::memory_order_relaxed);
+          {
+            std::lock_guard<std::mutex> lock(job->mutex);
+            job->completed = true;
+            if (result.has_value()) {
+              job->ok = true;
+              job->result = std::move(*result);
+            } else {
+              job->ok = false;
+              job->error = error;
+            }
+          }
+          job->cv.notify_all();
         }
-        job->cv.notify_all();
-      }
-    });
+      });
+    }
   }
 }
 
@@ -1032,8 +1084,15 @@ void stop_daemon_workers(const std::shared_ptr<DaemonState>& state) {
     state->scheduler_thread.join();
   }
   for (const auto& device : state->devices) {
-    if (device->worker.joinable()) {
-      device->worker.join();
+    for (auto& worker : device->workers) {
+      if (worker.joinable()) {
+        worker.join();
+      }
+    }
+  }
+  for (const auto& device : state->devices) {
+    if (device->batcher) {
+      device->batcher->stop();
     }
   }
 }
@@ -1332,6 +1391,8 @@ int run_daemon(const CliOptions& options) {
               supercharm::engine::CompactTimbreModel::load(
                   config.fricative_model_path, place)));
     }
+    device->batcher = std::make_unique<supercharm::engine::DeviceBatcher>(
+        2048, options.micro_batch_window_ms);
     state->devices.push_back(std::move(device));
   }
   start_daemon_workers(state);

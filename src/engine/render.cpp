@@ -124,7 +124,8 @@ std::optional<RenderOut> render(
     const RenderTables& tables,
     const CompactTimbreModel& vocal_model,
     const CompactTimbreModel& fricative_model,
-    const std::map<double, MorphCtl>* stage_morph_ctl) {
+    const std::map<double, MorphCtl>* stage_morph_ctl,
+    const TimbreResponseEvaluator* evaluator) {
   size_t total;
   if (std::isnan(plan.total)) {
     total = 0;
@@ -204,12 +205,21 @@ std::optional<RenderOut> render(
   pending_tail_weights.reserve(kResponseBatchSize * voiced_weights.size());
   pending_tail_indices.reserve(kResponseBatchSize);
 
+  const auto evaluate_batch = [&](const CompactTimbreModel& model,
+                                  std::vector<double>& rows,
+                                  std::vector<double>& weights) {
+    if (evaluator != nullptr) {
+      return (*evaluator)(model, std::move(rows), std::move(weights));
+    }
+    return model.sample_at_rows(rows, weights);
+  };
+
   const auto flush_voiced_add = [&]() {
     if (pending_voiced_indices.empty()) {
       return;
     }
-    const std::vector<double> values =
-        vocal_model.sample_at_rows(pending_voiced_rows, pending_voiced_weights);
+    const std::vector<double> values = evaluate_batch(
+        vocal_model, pending_voiced_rows, pending_voiced_weights);
     for (size_t i = 0; i < values.size(); i++) {
       voiced_source[pending_voiced_indices[i]] += values[i];
     }
@@ -223,7 +233,7 @@ std::optional<RenderOut> render(
       return;
     }
     const std::vector<double> values =
-        fricative_model.sample_at_rows(pending_cf_rows, pending_cf_weights);
+        evaluate_batch(fricative_model, pending_cf_rows, pending_cf_weights);
     for (size_t i = 0; i < values.size(); i++) {
       cf_source[pending_cf_indices[i]] += values[i];
     }
@@ -237,7 +247,7 @@ std::optional<RenderOut> render(
       return;
     }
     const std::vector<double> values =
-        vocal_model.sample_at_rows(pending_tail_rows, pending_tail_weights);
+        evaluate_batch(vocal_model, pending_tail_rows, pending_tail_weights);
     for (size_t i = 0; i < values.size(); i++) {
       voiced_source[pending_tail_indices[i]] = values[i];
     }

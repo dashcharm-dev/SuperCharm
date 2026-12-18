@@ -58,6 +58,11 @@
   and POSIX client auto-start.
 - Added `--idle-exit-seconds` for clean daemon shutdown after inactivity;
   auto-started resampler daemons use a 300-second idle timeout.
+- Added cross-request micro-batching of timbre-response evaluation per device
+  (`DeviceBatcher`, `--micro-batch-window-ms`, `--workers-per-device`), with
+  GoogleTest coverage for chunked results and concurrent sampling; fixed the
+  MSVC non-atomic `Array` refcount in Insight7 that surfaced under concurrent
+  workers (Insight7 PR #57).
 - Added built-in OpenSSL HTTPS for daemon and clients (`--tls`,
   `--tls-cert`, `--tls-key`) with Bearer auth support.
 - Reworked daemon scheduling into a request queue with configurable batching

@@ -105,11 +105,15 @@ when auto-started by a resampler client) no synthesis voicebanks are loaded;
 error until a daemon with voicebanks is started.
 
 Requests are queued and dispatched through a short configurable batching
-window (`--scheduler-window-ms`, default `2` ms) to per-device worker threads;
-each device processes its queue serially while devices run in parallel.
-Requests are routed to the least-loaded device using estimated note/stage
-workload. `--idle-exit-seconds <n>` exits the daemon cleanly after `n` seconds
-with no active connections (default `0` disables idle exit).
+window (`--scheduler-window-ms`, default `2` ms) to per-device worker threads
+(`--workers-per-device`, default `2`) while devices run in parallel. On each
+device, concurrent workers serialize timbre-response model evaluation through
+a cross-request micro-batcher (`--micro-batch-window-ms`, default `1` ms) that
+merges `sample_at_rows` calls from different requests into shared batches of
+up to 2048 rows. Requests are routed to the least-loaded device using
+estimated note/stage workload. `--idle-exit-seconds <n>` exits the daemon
+cleanly after `n` seconds with no active connections (default `0` disables
+idle exit).
 
 Non-loopback binds require an authentication token. Built-in TLS is enabled
 with `--tls --tls-cert <cert.pem> --tls-key <key.pem>`. Plain HTTP on a
