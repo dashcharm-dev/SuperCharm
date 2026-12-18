@@ -42,3 +42,14 @@
 - Adopted GoogleTest for C++ unit tests and added the CPU GoogleTest CI
   workflow; `compact_timbre_model_test` now covers synthetic reference
   evaluation, friendly dtype errors, and optional GPU-vs-CPU device checks.
+- Implemented UTAU/OpenUtau-compatible `--resampler` and
+  `--resampler --client`, plus `POST /v1/resample`: WAV input parsing
+  (PCM/float and channel downmix), int12 pitch decoding, automatic source pitch
+  detection, phase-aligned granular pitch shifting, duration/consonant/cutoff/
+  volume handling, and resampler client/server JSON transport.
+- Added built-in OpenSSL HTTPS for daemon and clients (`--tls`,
+  `--tls-cert`, `--tls-key`) with Bearer auth support.
+- Reworked daemon scheduling into a request queue with configurable batching
+  window (`--scheduler-window-ms`), per-device worker threads, least-loaded
+  device routing, and named multi-voicebank manifests
+  (`--voicebank-manifest`).

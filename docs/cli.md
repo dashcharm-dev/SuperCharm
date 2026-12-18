@@ -30,28 +30,45 @@ Reads one `supercharm-synthesis-request-v1` JSON payload from standard input
 (see [standard-request.md](standard-request.md)) and writes a 16 kHz mono
 16-bit PCM WAV. `--output -` writes binary WAV data to stdout.
 
-### One-shot renderer
+`--voicebank-manifest <path>` can be used instead of the three single-bank
+flags to select a named bank from a JSON manifest (see below).
+
+### One-shot resampler
 
 ```text
 SuperCharm.exe --resampler <UTAU/OpenUtau arguments...>
 ```
 
-Accepts the external-resampler argument layout used by UTAU/OpenUtau, loads
-Insight7 and the requested voicebank, renders the output WAV, and exits.
+Accepts the external-resampler positional layout used by UTAU/OpenUtau:
 
-### Lightweight client
+```text
+<input.wav> <output.wav> <tone> <velocity> [flags] [offset_ms] [required_ms]
+[consonant_ms] [cutoff_ms] [volume] [modulation] [!tempo_bpm] [pitch_int12]
+```
+
+The input WAV is read and resampled to the target tone, duration, consonant,
+cutoff, volume, and pitch curve (UTAU `base64-int12` RLE format), writing a
+mono 16-bit WAV at 44.1 kHz. Pitch estimation is automatic and the renderer
+uses overlap-add granular pitch shifting with phase-period alignment. Missing
+optional arguments use UTAU defaults (`required_ms=1000`, `tempo=120`,
+`pitch=AA`), and the classic unquoted empty-flags 12-argument quirk is
+accepted. Unknown flags in the flags string are ignored.
+
+### Resampler client
 
 ```text
 SuperCharm.exe --resampler --client --host 127.0.0.1 --port 8693 <arguments...>
 ```
 
-The client path must not initialize Insight7, CUDA/GPU contexts, voicebanks,
-or engine modules. It forwards the request to a daemon and writes the returned
-WAV to the requested output path.
+The client path does not initialize Insight7, CUDA/GPU contexts, voicebanks,
+or engine modules. It reads the input WAV, sends a
+`supercharm-resampler-request-v1` JSON payload to `POST /v1/resample`, and
+writes the returned WAV to `<output.wav>`.
 
-`--host` defaults to `127.0.0.1`; `--port` defaults to `8693`. Use `--tls` for
-HTTPS, and pass the token through `--auth-token-file <path>` or
-`SUPERCHARM_AUTH_TOKEN` rather than command-line arguments.
+`--host` defaults to `127.0.0.1`; `--port` defaults to `8693`. Pass `--tls`
+for HTTPS, and pass the token through `--auth-token-file <path>` or
+`SUPERCHARM_AUTH_TOKEN`. For clients, `--tls-cert <pem>` is the CA/trust file
+used to verify the daemon certificate (omit it to use the system trust store).
 
 ### Standard request client
 
@@ -70,11 +87,47 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto \
   --voicebank <dir> --vocal-model <vocal.sctm> --fricative-model <fricative.sctm>
 ```
 
-Loads Insight7 and shared models once and serves `GET /v1/health` and
-`POST /v1/synthesize`. Non-loopback binds without a token are refused; plain
-HTTP on a non-loopback address additionally requires
-`--allow-insecure-remote` until built-in TLS is implemented. TLS can be
-terminated by a reverse proxy.
+Loads Insight7 and shared models once and serves `GET /v1/health`,
+`POST /v1/synthesize`, and `POST /v1/resample`.
+
+Requests are queued and dispatched through a short configurable batching
+window (`--scheduler-window-ms`, default `2` ms) to per-device worker threads;
+each device processes its queue serially while devices run in parallel.
+Requests are routed to the least-loaded device using estimated note/stage
+workload.
+
+Non-loopback binds require an authentication token. Built-in TLS is enabled
+with `--tls --tls-cert <cert.pem> --tls-key <key.pem>`. Plain HTTP on a
+non-loopback address requires `--allow-insecure-remote` and is intended only
+for trusted debugging; TLS may also be terminated by a reverse proxy.
+
+### Multiple voicebanks
+
+```text
+SuperCharm.exe --backend-daemon --voicebank-manifest <voices.json> ...
+```
+
+`voices.json` format:
+
+```json
+{
+  "format": "supercharm-voicebank-manifest-v1",
+  "banks": [
+    {
+      "name": "zhaolei",
+      "voicebank": "assets/voicebank/zhaolei",
+      "vocal_model": "assets/models/zhaolei-vocal.sctm",
+      "fricative_model": "assets/models/zhaolei-fricative.sctm"
+    }
+  ]
+}
+```
+
+The daemon preloads every bank for each selected device. A standard synthesis
+request selects a bank with the optional string field `"voicebank": "<name>"`;
+omitting it uses the first bank. Unknown names return a friendly error listing
+available bank names. Paths in the manifest are resolved relative to the
+current working directory (absolute paths are recommended).
 
 ## Device flags
 
@@ -91,14 +144,16 @@ terminated by a reverse proxy.
 
 ```text
 --auth-token-file <file>
---tls-cert <cert.pem>
---tls-key <key.pem>
+--tls-cert <cert.pem>      # server certificate chain; client CA file
+--tls-key <key.pem>        # server private key
+--tls                      # enable HTTPS for client or daemon
 --allow-insecure-remote
 ```
 
-A non-loopback bind without a token is rejected. TLS may be terminated by the
-daemon or by a reverse proxy. The frontend repository owns its own port
-`8694`; it is not served by `SuperCharm.exe`.
+A non-loopback bind without a token is rejected. Built-in TLS requires a build
+with OpenSSL (`SUPERCHARM_ENABLE_TLS=ON`, the default when OpenSSL is found).
+The frontend repository owns its own port `8694`; it is not served by
+`SuperCharm.exe`.
 
 ## Assets
 

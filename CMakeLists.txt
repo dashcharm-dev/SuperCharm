@@ -24,6 +24,18 @@ endfunction()
 option(SUPERCHARM_BUILD_TESTS "Build SuperCharm tests" ON)
 option(SUPERCHARM_ENABLE_CUDA
        "Enable the Insight7 CUDA backend when a CUDA toolkit is available" ON)
+option(SUPERCHARM_ENABLE_TLS
+       "Build built-in HTTPS/TLS support when OpenSSL is available" ON)
+
+if(SUPERCHARM_ENABLE_TLS)
+  find_package(OpenSSL QUIET)
+  if(NOT OpenSSL_FOUND)
+    message(
+      WARNING
+        "OpenSSL was not found; built-in TLS support is disabled. Set OPENSSL_ROOT_DIR or install OpenSSL to enable --tls."
+    )
+  endif()
+endif()
 
 set(SUPERCHARM_ASSET_MANIFEST
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/manifest.json"
@@ -100,6 +112,7 @@ add_subdirectory("${SUPERCHARM_INSIGHT7_DIR}" "${CMAKE_BINARY_DIR}/insight7"
 
 add_library(
   supercharm_core STATIC
+  src/core/base64.cpp
   src/core/version.cpp
   src/engine/assets.cpp
   src/engine/buildplan.cpp
@@ -117,6 +130,7 @@ add_library(
   src/engine/raster.cpp
   src/engine/render.cpp
   src/engine/renderdeps.cpp
+  src/engine/resampler.cpp
   src/engine/scoreplan.cpp
   src/engine/sf2player.cpp
   src/engine/spectral_parameters.cpp
@@ -130,6 +144,10 @@ add_library(
 target_include_directories(supercharm_core
                            PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(supercharm_core PUBLIC insight_core)
+if(SUPERCHARM_ENABLE_TLS AND OpenSSL_FOUND)
+  target_link_libraries(supercharm_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+  target_compile_definitions(supercharm_core PUBLIC SUPERCHARM_HAS_OPENSSL=1)
+endif()
 if(WIN32)
   target_link_libraries(supercharm_core PUBLIC ws2_32)
 endif()
@@ -163,6 +181,11 @@ if(SUPERCHARM_BUILD_TESTS)
                                                           GTest::gtest_main)
   supercharm_enable_warnings(compact_timbre_model_test)
   gtest_discover_tests(compact_timbre_model_test DISCOVERY_MODE PRE_TEST)
+  add_executable(resampler_test tests/resampler_test.cpp)
+  target_link_libraries(resampler_test PRIVATE supercharm_core
+                                               GTest::gtest_main)
+  supercharm_enable_warnings(resampler_test)
+  gtest_discover_tests(resampler_test DISCOVERY_MODE PRE_TEST)
   add_executable(synthesis_smoke_test tests/synthesis_smoke_test.cpp)
   target_link_libraries(synthesis_smoke_test PRIVATE supercharm_core)
   supercharm_enable_warnings(synthesis_smoke_test)
@@ -171,7 +194,7 @@ endif()
 set(_supercharm_runtime_targets SuperCharm)
 if(SUPERCHARM_BUILD_TESTS)
   list(APPEND _supercharm_runtime_targets compact_timbre_model_test
-       synthesis_smoke_test)
+       resampler_test synthesis_smoke_test)
 endif()
 
 if(TARGET insight_cpu_backend)

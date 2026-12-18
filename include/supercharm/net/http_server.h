@@ -25,7 +25,10 @@ struct HttpServerOptions {
   std::string host = "127.0.0.1";
   int port = 8693;
   std::string auth_token;
-  std::size_t max_body_bytes = 16 * 1024 * 1024;
+  std::size_t max_body_bytes = 64 * 1024 * 1024;
+  bool use_tls = false;
+  std::string tls_cert;
+  std::string tls_key;
 };
 
 using HttpHandler = std::function<HttpServerResponse(const HttpRequest&)>;

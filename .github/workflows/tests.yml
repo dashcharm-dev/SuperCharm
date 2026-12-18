@@ -24,7 +24,8 @@ jobs:
             cmake \
             ninja-build \
             g++ \
-            libomp-dev
+            libomp-dev \
+            libssl-dev
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \

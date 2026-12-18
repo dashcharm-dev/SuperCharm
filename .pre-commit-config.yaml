@@ -66,7 +66,7 @@ repos:
         files: \.(cc|cxx|cpp|cu|cuh|h|hpp|hxx)$
         args:
           - --extensions=cc,cxx,cpp,cu,cuh,h,hpp,hxx,kps
-          - --filter=-readability/fn_size,-build/include_what_you_use,-build/c++11,-whitespace/parens
+          - --filter=-readability/fn_size,-build/include_what_you_use,-build/c++11,-whitespace/parens,-legal/copyright,-runtime/references
           - --quiet
   - repo: https://github.com/cheshirekow/cmake-format-precommit
     rev: v0.6.13

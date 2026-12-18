@@ -75,6 +75,7 @@ struct CoreContinuationParams {
 struct SynthesisRequest {
   double sample_rate = 16000.0;
   double total_seconds = 0.0;
+  std::string voicebank;
   std::vector<SynthNote> notes;
   std::vector<SynthPitchNote> pitch_notes;
   VoiceSlotParams voice;

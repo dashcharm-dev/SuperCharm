@@ -18,10 +18,14 @@ converts a project into `supercharm-synthesis-request-v1`.
   reads the same JSON from stdin, POSTs it to `/v1/synthesize`, and writes the
   returned WAV without initializing Insight7 or loading voicebank/models.
 - Health check: `GET /v1/health` returns a small JSON status document.
+- Resampler: the daemon also accepts
+  `supercharm-resampler-request-v1` JSON bodies on `POST /v1/resample` and
+  returns `audio/wav`.
 - Authentication: when a token is configured (`--auth-token-file` or
   `SUPERCHARM_AUTH_TOKEN`), requests must send `Authorization: Bearer <token>`.
-  Built-in TLS is not implemented yet; use a TLS reverse proxy for encrypted
-  remote access.
+  Built-in HTTPS is enabled on the daemon with `--tls --tls-cert --tls-key`
+  and on clients with `--tls` (and optional `--tls-cert <ca.pem>`); TLS may
+  also be terminated by a reverse proxy.
 
 The request format is independent of any project-file dialect and can be
 produced by any frontend or tool.
@@ -31,6 +35,7 @@ produced by any frontend or tool.
 ```json
 {
   "format": "supercharm-synthesis-request-v1",
+  "voicebank": "zhaolei",
   "sample_rate": 16000,
   "total_seconds": 0.7,
   "notes": [
@@ -66,6 +71,8 @@ produced by any frontend or tool.
 
 ### Notes
 
+- `voicebank`: optional bank name from `--voicebank-manifest`; omitted selects
+  the first bank. Single-bank launches use the name `default`.
 - `notes`: required array. Each object needs `start_seconds` and
   `end_seconds`; `lyric` may be empty for rest/gap entries. `id` defaults to
   `n<index>`, `midi` defaults to `60`. Optional fields: `early_end_seconds`,

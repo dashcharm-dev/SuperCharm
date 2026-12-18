@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -22,6 +24,11 @@
 #include <unistd.h>
 #endif
 
+#ifdef SUPERCHARM_HAS_OPENSSL
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#endif
+
 namespace supercharm::net {
 namespace {
 
@@ -37,32 +44,108 @@ void close_socket(SocketHandle socket) { close(socket); }
 int last_socket_error() { return errno; }
 #endif
 
-int receive_bytes(SocketHandle socket, char* data, int size) {
-#ifdef _WIN32
-  return recv(socket, data, size, 0);
-#else
-  return static_cast<int>(recv(socket, data, static_cast<size_t>(size), 0));
-#endif
+#ifdef SUPERCHARM_HAS_OPENSSL
+std::string openssl_error_text(const char* fallback) {
+  const auto code = ERR_get_error();
+  if (code == 0) {
+    return fallback;
+  }
+  char buffer[256] = {};
+  ERR_error_string_n(code, buffer, sizeof(buffer));
+  return buffer;
 }
-
-bool send_all(SocketHandle socket, const char* data, std::size_t size) {
-  std::size_t sent = 0;
-  while (sent < size) {
-    const int chunk =
-        static_cast<int>(std::min<std::size_t>(size - sent, 64 * 1024));
-#ifdef _WIN32
-    const int written = send(socket, data + sent, chunk, 0);
-#else
-    const ssize_t written =
-        send(socket, data + sent, static_cast<size_t>(chunk), 0);
 #endif
-    if (written <= 0) {
+
+class ServerConnection {
+ public:
+  explicit ServerConnection(SocketHandle socket) : socket_(socket) {}
+  ServerConnection(const ServerConnection&) = delete;
+  ServerConnection& operator=(const ServerConnection&) = delete;
+  ~ServerConnection() { close(); }
+
+#ifdef SUPERCHARM_HAS_OPENSSL
+  bool accept_tls(SSL_CTX* ctx, std::string* error) {
+    ssl_ = SSL_new(ctx);
+    if (ssl_ == nullptr) {
+      if (error) {
+        *error = "failed to create TLS server session";
+      }
       return false;
     }
-    sent += static_cast<std::size_t>(written);
+    SSL_set_fd(ssl_, static_cast<int>(socket_));
+    if (SSL_accept(ssl_) != 1) {
+      if (error) {
+        *error = "TLS handshake failed: " +
+                 openssl_error_text("unknown OpenSSL error");
+      }
+      return false;
+    }
+    return true;
   }
-  return true;
-}
+#endif
+
+  int receive(char* data, int size) {
+#ifdef SUPERCHARM_HAS_OPENSSL
+    if (ssl_ != nullptr) {
+      return SSL_read(ssl_, data, size);
+    }
+#endif
+#ifdef _WIN32
+    return recv(socket_, data, size, 0);
+#else
+    return static_cast<int>(recv(socket_, data, static_cast<size_t>(size), 0));
+#endif
+  }
+
+  bool send_all(const char* data, std::size_t size) {
+    std::size_t sent = 0;
+    while (sent < size) {
+      const int chunk =
+          static_cast<int>(std::min<std::size_t>(size - sent, 64 * 1024));
+#ifdef SUPERCHARM_HAS_OPENSSL
+      if (ssl_ != nullptr) {
+        const int written = SSL_write(ssl_, data + sent, chunk);
+        if (written <= 0) {
+          return false;
+        }
+        sent += static_cast<std::size_t>(written);
+        continue;
+      }
+#endif
+#ifdef _WIN32
+      const int written = send(socket_, data + sent, chunk, 0);
+#else
+      const ssize_t written =
+          send(socket_, data + sent, static_cast<size_t>(chunk), 0);
+#endif
+      if (written <= 0) {
+        return false;
+      }
+      sent += static_cast<std::size_t>(written);
+    }
+    return true;
+  }
+
+  void close() {
+#ifdef SUPERCHARM_HAS_OPENSSL
+    if (ssl_ != nullptr) {
+      SSL_shutdown(ssl_);
+      SSL_free(ssl_);
+      ssl_ = nullptr;
+    }
+#endif
+    if (socket_ != kInvalidSocket) {
+      close_socket(socket_);
+      socket_ = kInvalidSocket;
+    }
+  }
+
+ private:
+  SocketHandle socket_ = kInvalidSocket;
+#ifdef SUPERCHARM_HAS_OPENSSL
+  SSL* ssl_ = nullptr;
+#endif
+};
 
 std::string to_lower(std::string value) {
   std::transform(
@@ -143,7 +226,8 @@ HttpServerResponse json_error_response(int status_code,
   return response;
 }
 
-bool send_response(SocketHandle socket, const HttpServerResponse& response) {
+bool send_response(ServerConnection& connection,
+                   const HttpServerResponse& response) {
   std::ostringstream head;
   head << "HTTP/1.1 " << response.status_code << " "
        << status_text(response.status_code) << "\r\n"
@@ -156,11 +240,11 @@ bool send_response(SocketHandle socket, const HttpServerResponse& response) {
   }
   head << "\r\n";
   const std::string head_text = head.str();
-  return send_all(socket, head_text.data(), head_text.size()) &&
-         send_all(socket, response.body.data(), response.body.size());
+  return connection.send_all(head_text.data(), head_text.size()) &&
+         connection.send_all(response.body.data(), response.body.size());
 }
 
-bool read_request(SocketHandle socket,
+bool read_request(ServerConnection& connection,
                   std::size_t max_body_bytes,
                   HttpRequest& request,
                   HttpServerResponse& error_response) {
@@ -168,7 +252,8 @@ bool read_request(SocketHandle socket,
   char chunk[16384];
   std::size_t header_end = std::string::npos;
   while (header_end == std::string::npos) {
-    const int received = receive_bytes(socket, chunk, sizeof(chunk));
+    const int received =
+        connection.receive(chunk, static_cast<int>(sizeof(chunk)));
     if (received <= 0) {
       error_response = json_error_response(
           400,
@@ -255,7 +340,7 @@ bool read_request(SocketHandle socket,
   if (expect_it != request.headers.end() &&
       to_lower(expect_it->second) == "100-continue") {
     static const char kContinue[] = "HTTP/1.1 100 Continue\r\n\r\n";
-    if (!send_all(socket, kContinue, sizeof(kContinue) - 1)) {
+    if (!connection.send_all(kContinue, sizeof(kContinue) - 1)) {
       error_response =
           json_error_response(400, "failed to send 100 Continue response");
       return false;
@@ -264,7 +349,8 @@ bool read_request(SocketHandle socket,
 
   request.body = buffer.substr(header_end + 4);
   while (request.body.size() < content_length) {
-    const int received = receive_bytes(socket, chunk, sizeof(chunk));
+    const int received =
+        connection.receive(chunk, static_cast<int>(sizeof(chunk)));
     if (received <= 0) {
       error_response =
           json_error_response(400,
@@ -281,13 +367,13 @@ bool read_request(SocketHandle socket,
   return true;
 }
 
-void handle_connection(SocketHandle socket,
+void handle_connection(ServerConnection& connection,
                        HttpHandler handler,
                        std::size_t max_body_bytes) {
   HttpRequest request;
   HttpServerResponse error_response;
-  if (!read_request(socket, max_body_bytes, request, error_response)) {
-    send_response(socket, error_response);
+  if (!read_request(connection, max_body_bytes, request, error_response)) {
+    send_response(connection, error_response);
     return;
   }
   HttpServerResponse response;
@@ -299,7 +385,7 @@ void handle_connection(SocketHandle socket,
   } catch (...) {
     response = json_error_response(500, "unknown internal server error");
   }
-  send_response(socket, response);
+  send_response(connection, response);
 }
 
 }  // namespace
@@ -307,12 +393,77 @@ void handle_connection(SocketHandle socket,
 bool run_http_server(const HttpServerOptions& options,
                      const HttpHandler& handler,
                      std::string* error) {
+  if (options.use_tls &&
+      (options.tls_cert.empty() || options.tls_key.empty())) {
+    if (error) {
+      *error =
+          "TLS server requires both --tls-cert <cert.pem> and --tls-key "
+          "<key.pem>";
+    }
+    return false;
+  }
+#ifdef SUPERCHARM_HAS_OPENSSL
+  SSL_CTX* tls_ctx = nullptr;
+  if (options.use_tls) {
+    tls_ctx = SSL_CTX_new(TLS_server_method());
+    if (tls_ctx == nullptr) {
+      if (error) {
+        *error = "failed to initialize TLS server context: " +
+                 openssl_error_text("unknown OpenSSL error");
+      }
+      return false;
+    }
+    SSL_CTX_set_min_proto_version(tls_ctx, TLS1_2_VERSION);
+    if (SSL_CTX_use_certificate_chain_file(tls_ctx, options.tls_cert.c_str()) !=
+        1) {
+      if (error) {
+        *error = "failed to load TLS certificate chain \"" + options.tls_cert +
+                 "\": " + openssl_error_text("unknown OpenSSL error");
+      }
+      SSL_CTX_free(tls_ctx);
+      return false;
+    }
+    if (SSL_CTX_use_PrivateKey_file(
+            tls_ctx, options.tls_key.c_str(), SSL_FILETYPE_PEM) != 1) {
+      if (error) {
+        *error = "failed to load TLS private key \"" + options.tls_key +
+                 "\": " + openssl_error_text("unknown OpenSSL error");
+      }
+      SSL_CTX_free(tls_ctx);
+      return false;
+    }
+    if (SSL_CTX_check_private_key(tls_ctx) != 1) {
+      if (error) {
+        *error = "TLS certificate \"" + options.tls_cert +
+                 "\" does not match private key \"" + options.tls_key + "\"";
+      }
+      SSL_CTX_free(tls_ctx);
+      return false;
+    }
+  }
+#else
+  if (options.use_tls) {
+    if (error) {
+      *error =
+          "built-in TLS support is not available in this build; rebuild with "
+          "OpenSSL or use a TLS reverse proxy";
+    }
+    return false;
+  }
+  void* tls_ctx = nullptr;
+#endif
+
 #ifdef _WIN32
   WSADATA data;
   if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
     if (error) {
       *error = "failed to initialize Windows sockets (WSAStartup)";
     }
+#ifdef SUPERCHARM_HAS_OPENSSL
+    if (tls_ctx != nullptr) {
+      SSL_CTX_free(tls_ctx);
+    }
+#endif
     return false;
   }
 #endif
@@ -329,6 +480,11 @@ bool run_http_server(const HttpServerOptions& options,
     if (error) {
       *error = "unable to resolve HTTP server address \"" + options.host + "\"";
     }
+#ifdef SUPERCHARM_HAS_OPENSSL
+    if (tls_ctx != nullptr) {
+      SSL_CTX_free(tls_ctx);
+    }
+#endif
     return false;
   }
 
@@ -369,6 +525,11 @@ bool run_http_server(const HttpServerOptions& options,
                std::to_string(options.port) + " (socket error " +
                std::to_string(bind_error) + ")";
     }
+#ifdef SUPERCHARM_HAS_OPENSSL
+    if (tls_ctx != nullptr) {
+      SSL_CTX_free(tls_ctx);
+    }
+#endif
     return false;
   }
 
@@ -388,11 +549,30 @@ bool run_http_server(const HttpServerOptions& options,
                  std::to_string(last_socket_error()) + ")";
       }
       close_socket(server);
+#ifdef SUPERCHARM_HAS_OPENSSL
+      if (tls_ctx != nullptr) {
+        SSL_CTX_free(tls_ctx);
+      }
+#endif
       return false;
     }
-    std::thread([client, handler, max_body = options.max_body_bytes]() {
-      handle_connection(client, handler, max_body);
-      close_socket(client);
+    std::thread([client,
+                 handler,
+                 max_body = options.max_body_bytes,
+                 tls_ctx]() {
+      ServerConnection connection(client);
+#ifdef SUPERCHARM_HAS_OPENSSL
+      if (tls_ctx != nullptr) {
+        std::string tls_error;
+        if (!connection.accept_tls(tls_ctx, &tls_error)) {
+          std::cerr << "TLS connection failed: " << tls_error << "\n";
+          return;
+        }
+      }
+#else
+      (void)tls_ctx;
+#endif
+      handle_connection(connection, handler, max_body);
     }).detach();
   }
 }

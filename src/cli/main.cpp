@@ -1,13 +1,19 @@
-﻿#include <atomic>
+﻿#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -26,6 +32,8 @@
 #include "supercharm/engine/assets.h"
 #include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/device_selection.h"
+#include "supercharm/engine/json.h"
+#include "supercharm/engine/resampler.h"
 #include "supercharm/engine/synthesis.h"
 #include "supercharm/engine/synthesis_json.h"
 #include "supercharm/io/wav.h"
@@ -53,9 +61,11 @@ struct CliOptions {
   std::string tls_cert;
   std::string tls_key;
   std::string voicebank_dir;
+  std::string voicebank_manifest;
   std::string vocal_model_path;
   std::string fricative_model_path;
   std::string output_path;
+  int scheduler_window_ms = 2;
   std::vector<std::string> positional;
 };
 
@@ -85,6 +95,9 @@ void print_usage(std::ostream& out) {
       << "  --port <port>                Daemon or client port (default 8693)\n"
       << "  --device <spec>              auto | gpu | gpu:N | cpu:0 (default "
          "auto)\n"
+      << "  --scheduler-window-ms <ms>   Daemon batching window in "
+         "milliseconds "
+         "(default 2)\n"
       << "  --auth-token-file <path>     Read a remote authentication token "
          "from a file\n"
       << "  --allow-insecure-remote      Allow plain HTTP on a non-loopback "
@@ -97,6 +110,8 @@ void print_usage(std::ostream& out) {
          "directory\n"
       << "  --manifest <path>            Override the asset manifest path\n"
       << "  --voicebank <dir>            Voicebank asset directory\n"
+      << "  --voicebank-manifest <path>  JSON manifest listing multiple named "
+         "voicebanks\n"
       << "  --vocal-model <path>         Compact vocal timbre model (.sctm)\n"
       << "  --fricative-model <path>     Compact fricative timbre model "
          "(.sctm)\n"
@@ -134,6 +149,8 @@ CliOptions parse_args(int argc, char** argv) {
       options.synthesize = true;
     } else if (arg == "--voicebank") {
       options.voicebank_dir = require_value(argc, argv, i, arg);
+    } else if (arg == "--voicebank-manifest") {
+      options.voicebank_manifest = require_value(argc, argv, i, arg);
     } else if (arg == "--vocal-model") {
       options.vocal_model_path = require_value(argc, argv, i, arg);
     } else if (arg == "--fricative-model") {
@@ -169,13 +186,30 @@ CliOptions parse_args(int argc, char** argv) {
       options.port = port;
     } else if (arg == "--device") {
       options.device = require_value(argc, argv, i, arg);
+    } else if (arg == "--scheduler-window-ms") {
+      const std::string value = require_value(argc, argv, i, arg);
+      size_t consumed = 0;
+      int window = 0;
+      try {
+        window = std::stoi(value, &consumed);
+      } catch (const std::exception&) {
+        throw std::invalid_argument(
+            "invalid --scheduler-window-ms value \"" + value +
+            "\"; expected an integer in the range 0-1000");
+      }
+      if (consumed != value.size() || window < 0 || window > 1000) {
+        throw std::invalid_argument(
+            "invalid --scheduler-window-ms value \"" + value +
+            "\"; expected an integer in the range 0-1000");
+      }
+      options.scheduler_window_ms = window;
     } else if (arg == "--auth-token-file") {
       options.auth_token_file = require_value(argc, argv, i, arg);
     } else if (arg == "--assets-dir") {
       options.assets_dir = require_value(argc, argv, i, arg);
     } else if (arg == "--manifest") {
       options.manifest = require_value(argc, argv, i, arg);
-    } else if (!arg.empty() && arg[0] == '-') {
+    } else if (!arg.empty() && arg.rfind("--", 0) == 0) {
       throw std::invalid_argument("unknown option: " + arg);
     } else {
       options.positional.push_back(arg);
@@ -236,6 +270,183 @@ std::string read_stdin_text() {
                      std::istreambuf_iterator<char>());
 }
 
+bool read_binary_file(const std::string& path,
+                      std::vector<uint8_t>* out,
+                      std::string* error) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    if (error) {
+      *error = "unable to open input file \"" + path +
+               "\": file does not exist or is not readable";
+    }
+    return false;
+  }
+  std::ostringstream buffer;
+  buffer << file.rdbuf();
+  if (!file.good() && !file.eof()) {
+    if (error) {
+      *error = "failed while reading input file \"" + path + "\"";
+    }
+    return false;
+  }
+  const std::string bytes = buffer.str();
+  out->assign(bytes.begin(), bytes.end());
+  return true;
+}
+
+bool write_binary_file(const std::string& path,
+                       const std::string& data,
+                       const std::string& description,
+                       std::string* error) {
+  if (path == "nul" || path == "NUL" || path == "/dev/null") {
+    return true;
+  }
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  if (!file) {
+    if (error) {
+      *error = "unable to open " + description + " file \"" + path +
+               "\" for writing";
+    }
+    return false;
+  }
+  file.write(data.data(), static_cast<std::streamsize>(data.size()));
+  file.close();
+  if (!file) {
+    if (error) {
+      *error = "failed while writing " + description + " file \"" + path + "\"";
+    }
+    return false;
+  }
+  return true;
+}
+
+struct VoicebankBankConfig {
+  std::string name;
+  std::string voicebank_dir;
+  std::string vocal_model_path;
+  std::string fricative_model_path;
+};
+
+bool load_voicebank_manifest(const std::string& path,
+                             std::vector<VoicebankBankConfig>* banks,
+                             std::string* error) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    if (error) {
+      *error = "unable to open voicebank manifest \"" + path +
+               "\": file does not exist or is not readable";
+    }
+    return false;
+  }
+  std::string text((std::istreambuf_iterator<char>(file)),
+                   std::istreambuf_iterator<char>());
+  bool ok = false;
+  const supercharm::engine::Jv root =
+      supercharm::engine::JParser::parse(text, ok);
+  if (!ok || root.t != supercharm::engine::Jv::OBJ) {
+    if (error) {
+      *error =
+          "invalid voicebank manifest \"" + path + "\": expected a JSON object";
+    }
+    return false;
+  }
+  const supercharm::engine::Jv* format = root.get("format");
+  if (!format || format->t != supercharm::engine::Jv::STR ||
+      format->s != "supercharm-voicebank-manifest-v1") {
+    if (error) {
+      *error = "invalid voicebank manifest \"" + path +
+               "\": field \"format\" must be "
+               "\"supercharm-voicebank-manifest-v1\"";
+    }
+    return false;
+  }
+  const supercharm::engine::Jv* entries = root.get("banks");
+  if (!entries || entries->t != supercharm::engine::Jv::ARR ||
+      entries->a.empty()) {
+    if (error) {
+      *error = "invalid voicebank manifest \"" + path +
+               "\": field \"banks\" must be a non-empty array";
+    }
+    return false;
+  }
+  banks->clear();
+  for (std::size_t i = 0; i < entries->a.size(); ++i) {
+    const supercharm::engine::Jv& entry = entries->a[i];
+    const std::string prefix = "voicebank manifest \"" + path +
+                               "\" field \"banks[" + std::to_string(i) + "]\"";
+    if (entry.t != supercharm::engine::Jv::OBJ) {
+      if (error) {
+        *error = prefix + ": expected an object";
+      }
+      return false;
+    }
+    const auto read_field = [&](const char* key, std::string& out) {
+      const supercharm::engine::Jv* value = entry.get(key);
+      if (!value || value->t != supercharm::engine::Jv::STR ||
+          value->s.empty()) {
+        if (error) {
+          *error = prefix + "." + key + ": expected a non-empty string";
+        }
+        return false;
+      }
+      out = value->s;
+      return true;
+    };
+    VoicebankBankConfig config;
+    if (!read_field("name", config.name) ||
+        !read_field("voicebank", config.voicebank_dir) ||
+        !read_field("vocal_model", config.vocal_model_path) ||
+        !read_field("fricative_model", config.fricative_model_path)) {
+      return false;
+    }
+    for (const auto& existing : *banks) {
+      if (existing.name == config.name) {
+        if (error) {
+          *error = prefix + ".name: duplicate voicebank name \"" + config.name +
+                   "\"; names must be unique";
+        }
+        return false;
+      }
+    }
+    banks->push_back(std::move(config));
+  }
+  return true;
+}
+
+bool select_voicebank(const std::vector<VoicebankBankConfig>& banks,
+                      const std::string& requested,
+                      std::size_t* index,
+                      std::string* error) {
+  if (banks.empty()) {
+    if (error) {
+      *error = "no voicebanks are configured";
+    }
+    return false;
+  }
+  if (requested.empty()) {
+    *index = 0;
+    return true;
+  }
+  for (std::size_t i = 0; i < banks.size(); ++i) {
+    if (banks[i].name == requested) {
+      *index = i;
+      return true;
+    }
+  }
+  std::string available;
+  for (const auto& bank : banks) {
+    if (!available.empty()) {
+      available += ", ";
+    }
+    available += bank.name;
+  }
+  if (error) {
+    *error = "unsupported voicebank \"" + requested +
+             "\"; available voicebanks: " + available;
+  }
+  return false;
+}
+
 void register_executable_backend_dir() {
 #ifdef _WIN32
   char buffer[MAX_PATH] = {};
@@ -281,15 +492,44 @@ int run_synthesize(const CliOptions& options) {
                                   " option for --synthesize");
     }
   };
-  require_option(options.voicebank_dir, "--voicebank");
-  require_option(options.vocal_model_path, "--vocal-model");
-  require_option(options.fricative_model_path, "--fricative-model");
   require_option(options.output_path, "--output");
+  std::string error;
+  std::vector<VoicebankBankConfig> bank_configs;
+  if (!options.voicebank_manifest.empty()) {
+    if (!load_voicebank_manifest(
+            options.voicebank_manifest, &bank_configs, &error)) {
+      std::cerr << "error: " << error << "\n";
+      return 1;
+    }
+  } else {
+    require_option(options.voicebank_dir, "--voicebank");
+    require_option(options.vocal_model_path, "--vocal-model");
+    require_option(options.fricative_model_path, "--fricative-model");
+    bank_configs.push_back(VoicebankBankConfig{"default",
+                                               options.voicebank_dir,
+                                               options.vocal_model_path,
+                                               options.fricative_model_path});
+  }
+
+  const std::string payload = read_stdin_text();
+  auto request =
+      supercharm::engine::parse_synthesis_request_json(payload, &error);
+  if (!request.has_value()) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  std::size_t bank_index = 0;
+  if (!select_voicebank(
+          bank_configs, request->voicebank, &bank_index, &error)) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  const VoicebankBankConfig& bank = bank_configs[bank_index];
 
   register_executable_backend_dir();
   ins::init();
   auto voicebank =
-      supercharm::engine::loadVoicebankAssetsChecked(options.voicebank_dir);
+      supercharm::engine::loadVoicebankAssetsChecked(bank.voicebank_dir);
   if (!voicebank.assets.has_value()) {
     std::cerr << "error: " << voicebank.error << "\n";
     return 1;
@@ -299,18 +539,10 @@ int run_synthesize(const CliOptions& options) {
   const ins::Place place =
       selected_devices.empty() ? ins::CPUPlace(0) : selected_devices.front();
   const auto vocal_model = supercharm::engine::CompactTimbreModel::load(
-      options.vocal_model_path, place);
+      bank.vocal_model_path, place);
   const auto fricative_model = supercharm::engine::CompactTimbreModel::load(
-      options.fricative_model_path, place);
+      bank.fricative_model_path, place);
 
-  const std::string payload = read_stdin_text();
-  std::string error;
-  auto request =
-      supercharm::engine::parse_synthesis_request_json(payload, &error);
-  if (!request.has_value()) {
-    std::cerr << "error: " << error << "\n";
-    return 1;
-  }
   auto result = supercharm::engine::synthesize(
       *request, *voicebank.assets, vocal_model, fricative_model, &error);
   if (!result.has_value()) {
@@ -346,21 +578,96 @@ int run_synthesize(const CliOptions& options) {
   return 0;
 }
 
+int run_resampler(const CliOptions& options) {
+  std::string error;
+  auto invocation =
+      supercharm::engine::parse_resampler_args(options.positional, &error);
+  if (!invocation.has_value()) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  if (options.client) {
+    std::vector<uint8_t> input_wav;
+    if (!read_binary_file(invocation->input_path, &input_wav, &error)) {
+      std::cerr << "error: " << error << "\n";
+      return 1;
+    }
+    const std::string token = load_auth_token(options);
+    const std::string payload = supercharm::engine::make_resampler_request_json(
+        invocation->params, input_wav);
+    supercharm::net::HttpClientOptions client_options;
+    client_options.use_tls = options.use_tls;
+    client_options.ca_file = options.tls_cert;
+    auto response = supercharm::net::http_post_json(options.host,
+                                                    options.port,
+                                                    "/v1/resample",
+                                                    payload,
+                                                    token,
+                                                    &error,
+                                                    client_options);
+    if (!response.has_value()) {
+      std::cerr << "error: " << error << "\n";
+      return 1;
+    }
+    if (response->status_code != 200) {
+      std::cerr << "error: daemon returned HTTP " << response->status_code;
+      if (!response->body.empty()) {
+        std::cerr << ": " << response->body;
+      }
+      std::cerr << "\n";
+      return 1;
+    }
+    if (!write_binary_file(
+            invocation->output_path, response->body, "WAV", &error)) {
+      std::cerr << "error: " << error << "\n";
+      return 1;
+    }
+    return 0;
+  }
+
+  supercharm::io::WavData wav;
+  if (!supercharm::io::read_wav_file(invocation->input_path, &wav, &error)) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  auto rendered = supercharm::engine::render_resampler(
+      wav.samples, wav.sample_rate, invocation->params, &error);
+  if (!rendered.has_value()) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  if (invocation->output_path == "nul" || invocation->output_path == "NUL" ||
+      invocation->output_path == "/dev/null") {
+    return 0;
+  }
+  if (!supercharm::io::write_wav_mono16(invocation->output_path,
+                                        rendered->samples,
+                                        rendered->sample_rate,
+                                        &error)) {
+    std::cerr << "error: " << error << "\n";
+    return 1;
+  }
+  return 0;
+}
+
 int run_client(const CliOptions& options) {
   if (options.output_path.empty()) {
     throw std::invalid_argument(
         "missing required --output option for --client (use - for stdout)");
   }
-  if (options.use_tls) {
-    std::cerr << "error: built-in TLS client support is not implemented yet; "
-              << "use a TLS reverse proxy or plain loopback HTTP\n";
-    return 1;
-  }
   const std::string token = load_auth_token(options);
   const std::string payload = read_stdin_text();
   std::string error;
-  auto response = supercharm::net::http_post_json(
-      options.host, options.port, "/v1/synthesize", payload, token, &error);
+  supercharm::net::HttpClientOptions client_options;
+  client_options.use_tls = options.use_tls;
+  client_options.ca_file = options.tls_cert;
+  auto response = supercharm::net::http_post_json(options.host,
+                                                  options.port,
+                                                  "/v1/synthesize",
+                                                  payload,
+                                                  token,
+                                                  &error,
+                                                  client_options);
   if (!response.has_value()) {
     std::cerr << "error: " << error << "\n";
     return 1;
@@ -401,19 +708,162 @@ bool is_loopback_host(const std::string& host) {
   return host == "127.0.0.1" || host == "localhost" || host == "::1";
 }
 
+struct DaemonBank {
+  std::string name;
+  supercharm::engine::VoicebankAssets voicebank;
+};
+
+struct DaemonJob {
+  supercharm::engine::SynthesisRequest request;
+  std::size_t bank_index = 0;
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool completed = false;
+  bool ok = false;
+  supercharm::engine::SynthesisResult result;
+  std::string error;
+};
+
 struct DaemonDevice {
   ins::Place place;
-  std::shared_ptr<const supercharm::engine::CompactTimbreModel> vocal_model;
-  std::shared_ptr<const supercharm::engine::CompactTimbreModel> fricative_model;
+  std::vector<std::shared_ptr<const supercharm::engine::CompactTimbreModel>>
+      vocal_models;
+  std::vector<std::shared_ptr<const supercharm::engine::CompactTimbreModel>>
+      fricative_models;
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::deque<std::shared_ptr<DaemonJob>> queue;
+  std::thread worker;
+  std::atomic<int64_t> load{0};
 };
 
 struct DaemonState {
   CliOptions options;
   std::string auth_token;
-  supercharm::engine::VoicebankAssets voicebank;
-  std::vector<DaemonDevice> devices;
-  std::atomic<size_t> next_device{0};
+  std::vector<DaemonBank> banks;
+  std::vector<std::unique_ptr<DaemonDevice>> devices;
+  std::atomic<bool> stop{false};
+  std::mutex schedule_mutex;
+  std::condition_variable schedule_cv;
+  std::deque<std::shared_ptr<DaemonJob>> pending_jobs;
+  std::thread scheduler_thread;
 };
+
+int64_t estimate_job_units(
+    const supercharm::engine::SynthesisRequest& request) {
+  const double units =
+      (request.total_seconds > 0.0 ? request.total_seconds : 0.0) * 1000.0 +
+      static_cast<double>(request.notes.size()) * 50.0;
+  const int64_t rounded = static_cast<int64_t>(std::llround(units));
+  return rounded > 0 ? rounded : 1;
+}
+
+void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
+  state->scheduler_thread = std::thread([state]() {
+    const auto window =
+        std::chrono::milliseconds(state->options.scheduler_window_ms);
+    for (;;) {
+      std::vector<std::shared_ptr<DaemonJob>> batch;
+      {
+        std::unique_lock<std::mutex> lock(state->schedule_mutex);
+        if (state->pending_jobs.empty()) {
+          state->schedule_cv.wait(lock, [&] {
+            return state->stop.load() || !state->pending_jobs.empty();
+          });
+          if (state->stop.load() && state->pending_jobs.empty()) {
+            return;
+          }
+        }
+        if (state->options.scheduler_window_ms > 0) {
+          state->schedule_cv.wait_for(
+              lock, window, [&] { return state->stop.load(); });
+        }
+        while (!state->pending_jobs.empty()) {
+          batch.push_back(state->pending_jobs.front());
+          state->pending_jobs.pop_front();
+        }
+      }
+      for (const auto& job : batch) {
+        DaemonDevice* chosen = nullptr;
+        int64_t best_load = 0;
+        for (const auto& device : state->devices) {
+          const int64_t load = device->load.load(std::memory_order_relaxed);
+          if (chosen == nullptr || load < best_load) {
+            chosen = device.get();
+            best_load = load;
+          }
+        }
+        if (chosen == nullptr) {
+          std::lock_guard<std::mutex> lock(job->mutex);
+          job->error =
+              "daemon has no available synthesis device; check --device";
+          job->completed = true;
+          job->cv.notify_all();
+          continue;
+        }
+        chosen->load.fetch_add(estimate_job_units(job->request),
+                               std::memory_order_relaxed);
+        {
+          std::lock_guard<std::mutex> lock(chosen->mutex);
+          chosen->queue.push_back(job);
+        }
+        chosen->cv.notify_one();
+      }
+    }
+  });
+
+  for (const auto& device_ptr : state->devices) {
+    DaemonDevice* device = device_ptr.get();
+    device->worker = std::thread([state, device]() {
+      for (;;) {
+        std::shared_ptr<DaemonJob> job;
+        {
+          std::unique_lock<std::mutex> lock(device->mutex);
+          device->cv.wait(lock, [&] {
+            return state->stop.load() || !device->queue.empty();
+          });
+          if (device->queue.empty()) {
+            if (state->stop.load()) {
+              return;
+            }
+            continue;
+          }
+          job = device->queue.front();
+          device->queue.pop_front();
+        }
+        std::optional<supercharm::engine::SynthesisResult> result;
+        std::string error;
+        try {
+          const auto& bank = state->banks[job->bank_index];
+          result = supercharm::engine::synthesize(
+              job->request,
+              bank.voicebank,
+              *device->vocal_models[job->bank_index],
+              *device->fricative_models[job->bank_index],
+              &error);
+        } catch (const std::exception& exception) {
+          error = exception.what();
+        } catch (...) {
+          error = "unknown synthesis error";
+        }
+        device->load.fetch_sub(estimate_job_units(job->request),
+                               std::memory_order_relaxed);
+        {
+          std::lock_guard<std::mutex> lock(job->mutex);
+          job->completed = true;
+          if (result.has_value()) {
+            job->ok = true;
+            job->result = std::move(*result);
+          } else {
+            job->ok = false;
+            job->error = error;
+          }
+        }
+        job->cv.notify_all();
+      }
+    });
+  }
+}
 
 std::string json_error_body(const std::string& message) {
   std::string escaped;
@@ -486,25 +936,53 @@ supercharm::net::HttpServerResponse daemon_handler(
       response.body = json_error_body(error);
       return response;
     }
-    const size_t device_index =
-        state->next_device.fetch_add(1, std::memory_order_relaxed) %
-        state->devices.size();
-    const DaemonDevice& device = state->devices[device_index];
-    auto result = supercharm::engine::synthesize(*synth_request,
-                                                 state->voicebank,
-                                                 *device.vocal_model,
-                                                 *device.fricative_model,
-                                                 &error);
-    if (!result.has_value()) {
+    std::size_t bank_index = 0;
+    if (!synth_request->voicebank.empty()) {
+      bool found = false;
+      for (std::size_t i = 0; i < state->banks.size(); ++i) {
+        if (state->banks[i].name == synth_request->voicebank) {
+          bank_index = i;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        std::string available;
+        for (const auto& bank : state->banks) {
+          if (!available.empty()) {
+            available += ", ";
+          }
+          available += bank.name;
+        }
+        response.status_code = 400;
+        response.body = json_error_body(
+            "unsupported voicebank \"" + synth_request->voicebank +
+            "\"; available voicebanks: " + available);
+        return response;
+      }
+    }
+    auto job = std::make_shared<DaemonJob>();
+    job->request = std::move(*synth_request);
+    job->bank_index = bank_index;
+    {
+      std::lock_guard<std::mutex> lock(state->schedule_mutex);
+      state->pending_jobs.push_back(job);
+    }
+    state->schedule_cv.notify_one();
+    {
+      std::unique_lock<std::mutex> lock(job->mutex);
+      job->cv.wait(lock, [&] { return job->completed; });
+    }
+    if (!job->ok) {
       response.status_code = 400;
-      response.body = json_error_body(error);
+      response.body = json_error_body(job->error);
       return response;
     }
     std::ostringstream wav;
     if (!supercharm::io::write_wav_mono16(
             wav,
-            result->samples,
-            static_cast<uint32_t>(result->sample_rate),
+            job->result.samples,
+            static_cast<uint32_t>(job->result.sample_rate),
             &error)) {
       response.status_code = 500;
       response.body = json_error_body(error);
@@ -513,30 +991,104 @@ supercharm::net::HttpServerResponse daemon_handler(
     response.status_code = 200;
     response.content_type = "audio/wav";
     response.headers["X-SuperCharm-Sample-Rate"] =
-        std::to_string(static_cast<uint32_t>(result->sample_rate));
+        std::to_string(static_cast<uint32_t>(job->result.sample_rate));
     response.headers["X-SuperCharm-Samples"] =
-        std::to_string(result->samples.size());
+        std::to_string(job->result.samples.size());
     response.body = wav.str();
+    return response;
+  }
+  if (request.path == "/v1/resample") {
+    if (request.method != "POST") {
+      response.status_code = 405;
+      response.headers["Allow"] = "POST";
+      response.body =
+          json_error_body("method not allowed for /v1/resample: got " +
+                          request.method + "; supported method: POST");
+      return response;
+    }
+    if (!state->auth_token.empty()) {
+      const auto auth = request.headers.find("authorization");
+      const std::string expected = "Bearer " + state->auth_token;
+      if (auth == request.headers.end() || auth->second != expected) {
+        response.status_code = 401;
+        response.headers["WWW-Authenticate"] = "Bearer";
+        response.body =
+            json_error_body("unauthorized: missing or invalid Bearer token");
+        return response;
+      }
+    }
+    std::string error;
+    auto parsed =
+        supercharm::engine::parse_resampler_request_json(request.body, &error);
+    if (!parsed.has_value()) {
+      response.status_code = 400;
+      response.body = json_error_body(error);
+      return response;
+    }
+    const std::string wav_bytes(parsed->input_wav.begin(),
+                                parsed->input_wav.end());
+    supercharm::io::WavData wav;
+    if (!supercharm::io::read_wav_bytes(wav_bytes, &wav, &error)) {
+      response.status_code = 400;
+      response.body = json_error_body(error);
+      return response;
+    }
+    auto rendered = supercharm::engine::render_resampler(
+        wav.samples, wav.sample_rate, parsed->params, &error);
+    if (!rendered.has_value()) {
+      response.status_code = 400;
+      response.body = json_error_body(error);
+      return response;
+    }
+    std::ostringstream wav_output;
+    if (!supercharm::io::write_wav_mono16(
+            wav_output, rendered->samples, rendered->sample_rate, &error)) {
+      response.status_code = 500;
+      response.body = json_error_body(error);
+      return response;
+    }
+    response.status_code = 200;
+    response.content_type = "audio/wav";
+    response.headers["X-SuperCharm-Sample-Rate"] =
+        std::to_string(rendered->sample_rate);
+    response.headers["X-SuperCharm-Samples"] =
+        std::to_string(rendered->samples.size());
+    response.body = wav_output.str();
     return response;
   }
   response.status_code = 404;
   response.body = json_error_body(
       "not found: " + request.method + " " + request.path +
-      "; supported endpoints: GET /v1/health, POST /v1/synthesize");
+      "; supported endpoints: GET /v1/health, POST /v1/synthesize, "
+      "POST /v1/resample");
   return response;
 }
 
 int run_daemon(const CliOptions& options) {
-  if (options.voicebank_dir.empty() || options.vocal_model_path.empty() ||
-      options.fricative_model_path.empty()) {
-    throw std::invalid_argument(
-        "backend daemon requires --voicebank, --vocal-model, and "
-        "--fricative-model");
+  std::vector<VoicebankBankConfig> bank_configs;
+  std::string manifest_error;
+  if (!options.voicebank_manifest.empty()) {
+    if (!load_voicebank_manifest(
+            options.voicebank_manifest, &bank_configs, &manifest_error)) {
+      std::cerr << "error: " << manifest_error << "\n";
+      return 1;
+    }
+  } else {
+    if (options.voicebank_dir.empty() || options.vocal_model_path.empty() ||
+        options.fricative_model_path.empty()) {
+      throw std::invalid_argument(
+          "backend daemon requires --voicebank, --vocal-model, and "
+          "--fricative-model, or --voicebank-manifest <path>");
+    }
+    bank_configs.push_back(VoicebankBankConfig{"default",
+                                               options.voicebank_dir,
+                                               options.vocal_model_path,
+                                               options.fricative_model_path});
   }
-  if (options.use_tls) {
-    std::cerr << "error: built-in TLS server support is not implemented yet; "
-              << "terminate TLS at a reverse proxy or use loopback/trusted LAN "
-                 "HTTP\n";
+  if (options.use_tls &&
+      (options.tls_cert.empty() || options.tls_key.empty())) {
+    std::cerr << "error: --tls on --backend-daemon requires --tls-cert "
+                 "<cert.pem> and --tls-key <key.pem>\n";
     return 1;
   }
   const bool loopback = is_loopback_host(options.host);
@@ -550,14 +1102,14 @@ int run_daemon(const CliOptions& options) {
                    "--allow-insecure-remote for trusted LAN debugging\n";
       return 1;
     }
-    if (!options.allow_insecure_remote) {
+    if (!options.use_tls && !options.allow_insecure_remote) {
       std::cerr << "error: serving plain HTTP on non-loopback address \""
                 << options.host
-                << "\" requires --allow-insecure-remote because built-in TLS "
-                   "is not implemented yet\n";
+                << "\" requires --tls with --tls-cert/--tls-key, or "
+                   "--allow-insecure-remote for trusted LAN debugging\n";
       return 1;
     }
-    if (token.empty()) {
+    if (!options.use_tls && token.empty()) {
       std::cerr << "warning: binding to non-loopback address \"" << options.host
                 << "\" without authentication because "
                    "--allow-insecure-remote was set\n";
@@ -570,35 +1122,45 @@ int run_daemon(const CliOptions& options) {
   auto state = std::make_shared<DaemonState>();
   state->options = options;
   state->auth_token = token;
-  auto voicebank =
-      supercharm::engine::loadVoicebankAssetsChecked(options.voicebank_dir);
-  if (!voicebank.assets.has_value()) {
-    std::cerr << "error: " << voicebank.error << "\n";
-    return 1;
+  for (const auto& config : bank_configs) {
+    auto voicebank =
+        supercharm::engine::loadVoicebankAssetsChecked(config.voicebank_dir);
+    if (!voicebank.assets.has_value()) {
+      std::cerr << "error: voicebank \"" << config.name
+                << "\": " << voicebank.error << "\n";
+      return 1;
+    }
+    DaemonBank bank;
+    bank.name = config.name;
+    bank.voicebank = std::move(*voicebank.assets);
+    state->banks.push_back(std::move(bank));
   }
-  state->voicebank = std::move(*voicebank.assets);
   for (const ins::Place& place : devices) {
-    DaemonDevice device;
-    device.place = place;
-    device.vocal_model =
-        std::make_shared<supercharm::engine::CompactTimbreModel>(
-            supercharm::engine::CompactTimbreModel::load(
-                options.vocal_model_path, place));
-    device.fricative_model =
-        std::make_shared<supercharm::engine::CompactTimbreModel>(
-            supercharm::engine::CompactTimbreModel::load(
-                options.fricative_model_path, place));
+    auto device = std::make_unique<DaemonDevice>();
+    device->place = place;
+    for (const auto& config : bank_configs) {
+      device->vocal_models.push_back(
+          std::make_shared<supercharm::engine::CompactTimbreModel>(
+              supercharm::engine::CompactTimbreModel::load(
+                  config.vocal_model_path, place)));
+      device->fricative_models.push_back(
+          std::make_shared<supercharm::engine::CompactTimbreModel>(
+              supercharm::engine::CompactTimbreModel::load(
+                  config.fricative_model_path, place)));
+    }
     state->devices.push_back(std::move(device));
   }
+  start_daemon_workers(state);
 
   std::string device_summary;
   for (const auto& device : state->devices) {
     if (!device_summary.empty()) {
       device_summary += ",";
     }
-    device_summary += supercharm::engine::place_to_string(device.place);
+    device_summary += supercharm::engine::place_to_string(device->place);
   }
-  std::cout << "SuperCharm daemon listening on http://" << options.host << ":"
+  std::cout << "SuperCharm daemon listening on "
+            << (options.use_tls ? "https://" : "http://") << options.host << ":"
             << options.port << " (devices=" << device_summary
             << ", auth=" << (state->auth_token.empty() ? "disabled" : "bearer")
             << ")\n"
@@ -608,6 +1170,9 @@ int run_daemon(const CliOptions& options) {
   server_options.host = options.host;
   server_options.port = options.port;
   server_options.auth_token = state->auth_token;
+  server_options.use_tls = options.use_tls;
+  server_options.tls_cert = options.tls_cert;
+  server_options.tls_key = options.tls_key;
   std::string error;
   if (!supercharm::net::run_http_server(
           server_options,
@@ -673,12 +1238,7 @@ int main(int argc, char** argv) {
       return run_client(options);
     }
     if (options.resampler) {
-      if (options.client) {
-        std::cerr << "error: resampler client mode is not implemented yet\n";
-      } else {
-        std::cerr << "error: resampler mode is not implemented yet\n";
-      }
-      return 2;
+      return run_resampler(options);
     }
     print_usage(std::cout);
     return 2;

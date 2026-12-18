@@ -433,7 +433,8 @@ std::optional<SynthesisRequest> parse_synthesis_request_json(
                             "clear_consonant_gain",
                             "",
                             request.clear_consonant_gain,
-                            error)) {
+                            error) ||
+      !read_optional_string(root, "voicebank", "", request.voicebank, error)) {
     return std::nullopt;
   }
 
