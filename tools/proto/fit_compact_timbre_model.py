@@ -18,9 +18,10 @@ from pathlib import Path
 
 import numpy as np
 
-BINARY_MAGIC = b"SCTM0001"
-BINARY_VERSION = 1
-BINARY_DTYPE_CODES = {"float32": 0, "float64": 1}
+BINARY_MAGIC = b"SCTM0002"
+BINARY_VERSION = 2
+SUPPORTED_DTYPES = ("float32", "float64")
+BINARY_DTYPE_FIELD_SIZE = 16
 
 
 def load_vocal_matrix(path: Path, rows: int, cols: int, block_width: int) -> np.ndarray:
@@ -129,17 +130,23 @@ def write_compact_model(
         raise ValueError("active_bands and cycles must be equal-length 1D arrays")
     if c1.shape != (active_bands.size, segments) or c2.shape != c1.shape:
         raise ValueError("c1 and c2 must have shape (active_bands, segments)")
-    if dtype.kind == "f" and dtype.itemsize == 4:
-        coeff_fmt = "<f4"
-    elif dtype.kind == "f" and dtype.itemsize == 8:
-        coeff_fmt = "<f8"
-    else:
-        raise ValueError(f"unsupported coefficient dtype: {dtype}")
+    if dtype.name not in SUPPORTED_DTYPES:
+        supported = ", ".join(SUPPORTED_DTYPES)
+        raise ValueError(
+            f"unsupported coefficient dtype {dtype.name!r}; supported dtypes: {supported}"
+        )
+    coeff_fmt = "<f4" if dtype.name == "float32" else "<f8"
+    dtype_text = dtype.name.encode("ascii")
+    if len(dtype_text) >= BINARY_DTYPE_FIELD_SIZE:
+        raise ValueError(
+            f"dtype name {dtype.name!r} does not fit in {BINARY_DTYPE_FIELD_SIZE} bytes"
+        )
+    dtype_field = dtype_text.ljust(BINARY_DTYPE_FIELD_SIZE, b"\0")
     header = struct.pack(
-        "<8sIIQQQQQQddd",
+        "<8sI16sQQQQQQddd",
         BINARY_MAGIC,
         BINARY_VERSION,
-        BINARY_DTYPE_CODES[dtype.name],
+        dtype_field,
         rows,
         cols,
         block_width,

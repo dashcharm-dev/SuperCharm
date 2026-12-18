@@ -38,11 +38,18 @@ void write_header(std::ofstream& stream,
                   uint64_t cols,
                   uint64_t block_width,
                   uint64_t segments,
-                  uint64_t active_bands) {
-  const char magic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '1'};
+                  uint64_t active_bands,
+                  const char* dtype_name = "float32") {
+  const char magic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '2'};
   stream.write(magic, sizeof(magic));
-  write_u32(stream, 1);
-  write_u32(stream, 0);
+  write_u32(stream, 2);
+  char dtype[16] = {};
+  const size_t dtype_len = std::strlen(dtype_name);
+  if (dtype_len >= sizeof(dtype)) {
+    throw std::runtime_error("test dtype name is too long");
+  }
+  std::memcpy(dtype, dtype_name, dtype_len);
+  stream.write(dtype, sizeof(dtype));
   write_u64(stream, rows);
   write_u64(stream, cols);
   write_u64(stream, block_width);
@@ -201,6 +208,34 @@ int main(int argc, char** argv) {
           require_close(batch[i], expected, "batched");
           require_close(scalar, expected, "scalar");
         }
+      }
+
+      const std::filesystem::path bad_dtype_path =
+          std::filesystem::temp_directory_path() /
+          "supercharm_bad_dtype_test.sctm";
+      {
+        std::ofstream bad_stream(bad_dtype_path,
+                                 std::ios::binary | std::ios::trunc);
+        write_header(bad_stream, 8, 3, 3, 2, 2, "float16");
+      }
+      bool rejected = false;
+      try {
+        (void)supercharm::engine::CompactTimbreModel::load(
+            bad_dtype_path.string(), ins::CPUPlace());
+      } catch (const std::runtime_error& error) {
+        rejected = true;
+        const std::string message = error.what();
+        if (message.find("got \"float16\"") == std::string::npos ||
+            message.find("supported dtypes: float32, float64") ==
+                std::string::npos) {
+          throw std::runtime_error("dtype error message is not friendly: " +
+                                   message);
+        }
+      }
+      std::filesystem::remove(bad_dtype_path);
+      if (!rejected) {
+        throw std::runtime_error(
+            "unsupported dtype model should have been rejected");
       }
     }
 

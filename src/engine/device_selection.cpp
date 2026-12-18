@@ -33,7 +33,8 @@ std::vector<ins::Place> select_devices(const std::string& spec) {
   if (spec == "gpu") {
     if (gpu_count == 0) {
       throw std::runtime_error(
-          "--device gpu requested but no GPU is available");
+          "--device gpu requested, but no GPU is available; supported device "
+          "values: auto, gpu, gpu:<index>, cpu:0");
     }
     std::vector<ins::Place> gpus;
     gpus.reserve(gpu_count);
@@ -50,32 +51,39 @@ std::vector<ins::Place> select_devices(const std::string& spec) {
   if (spec.rfind("gpu:", 0) == 0) {
     const std::string index_text = spec.substr(4);
     if (index_text.empty()) {
-      throw std::invalid_argument("missing GPU index in --device value: " +
-                                  spec);
+      throw std::invalid_argument(
+          "missing GPU index in --device value \"" + spec +
+          "\"; expected gpu:<index>, for example gpu:0");
     }
     size_t consumed = 0;
     long index = 0;
     try {
       index = std::stol(index_text, &consumed);
     } catch (const std::exception&) {
-      throw std::invalid_argument("invalid GPU index in --device value: " +
-                                  spec);
+      throw std::invalid_argument(
+          "invalid GPU index in --device value \"" + spec +
+          "\"; expected a non-negative integer, for example gpu:0");
     }
     if (consumed != index_text.size() || index < 0) {
-      throw std::invalid_argument("invalid GPU index in --device value: " +
-                                  spec);
+      throw std::invalid_argument(
+          "invalid GPU index in --device value \"" + spec +
+          "\"; expected a non-negative integer, for example gpu:0");
     }
     if (gpu_count == 0 || static_cast<size_t>(index) >= gpu_count) {
-      throw std::invalid_argument("GPU device is not available: " + spec);
+      throw std::invalid_argument("GPU device \"" + spec +
+                                  "\" is not available; available GPU count: " +
+                                  std::to_string(gpu_count));
     }
     return {ins::Place(ins::DeviceKind::GPU, static_cast<int>(index))};
   }
 
   if (spec.rfind("cpu:", 0) == 0) {
-    throw std::invalid_argument("only cpu:0 is supported in --device value: " +
-                                spec);
+    throw std::invalid_argument("unsupported --device value \"" + spec +
+                                "\"; only cpu:0 is supported for CPU");
   }
-  throw std::invalid_argument("unknown --device value: " + spec);
+  throw std::invalid_argument(
+      "unsupported --device value \"" + spec +
+      "\"; supported values: auto, gpu, gpu:<index>, cpu:0");
 }
 
 }  // namespace supercharm::engine

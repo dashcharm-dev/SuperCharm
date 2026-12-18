@@ -11,48 +11,65 @@
 namespace supercharm::engine {
 namespace {
 
-constexpr char kMagic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '1'};
-constexpr uint32_t kVersion = 1;
-constexpr uint32_t kDTypeFloat32 = 0;
-constexpr uint32_t kDTypeFloat64 = 1;
+constexpr char kMagic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '2'};
+constexpr uint32_t kVersion = 2;
+constexpr size_t kDTypeFieldSize = 16;
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
+std::string readable_text(const char* data, size_t size) {
+  std::string out;
+  out.reserve(size);
+  for (size_t i = 0; i < size && data[i] != '\0'; ++i) {
+    const unsigned char c = static_cast<unsigned char>(data[i]);
+    out.push_back((c >= 0x20 && c < 0x7F) ? static_cast<char>(c) : '?');
+  }
+  return out;
+}
+
 template <typename T>
-T read_le(std::ifstream& stream) {
+T read_le(std::ifstream& stream, const std::string& path, const char* field) {
   unsigned char bytes[sizeof(T)];
   stream.read(reinterpret_cast<char*>(bytes), sizeof(T));
   if (!stream) {
-    throw std::runtime_error("compact timbre model file is truncated");
+    throw std::runtime_error(
+        "compact timbre model is truncated while reading " +
+        std::string(field) + ": " + path);
   }
   T value = 0;
   std::memcpy(&value, bytes, sizeof(T));
   return value;
 }
 
-uint32_t read_u32(std::ifstream& stream) {
-  uint32_t value = read_le<uint32_t>(stream);
-  return value;
+uint32_t read_u32(std::ifstream& stream,
+                  const std::string& path,
+                  const char* field) {
+  return read_le<uint32_t>(stream, path, field);
 }
 
-uint64_t read_u64(std::ifstream& stream) {
-  uint64_t value = read_le<uint64_t>(stream);
-  return value;
+uint64_t read_u64(std::ifstream& stream,
+                  const std::string& path,
+                  const char* field) {
+  return read_le<uint64_t>(stream, path, field);
 }
 
-double read_f64(std::ifstream& stream) {
-  double value = read_le<double>(stream);
-  return value;
+double read_f64(std::ifstream& stream,
+                const std::string& path,
+                const char* field) {
+  return read_le<double>(stream, path, field);
 }
 
-float read_f32(std::ifstream& stream) {
-  float value = read_le<float>(stream);
-  return value;
+float read_f32(std::ifstream& stream,
+               const std::string& path,
+               const char* field) {
+  return read_le<float>(stream, path, field);
 }
 
-int64_t checked_i64(uint64_t value, const char* name) {
+int64_t checked_i64(uint64_t value, const char* name, const std::string& path) {
   if (value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
     throw std::runtime_error(
-        std::string("compact timbre model field is too large: ") + name);
+        std::string("invalid compact timbre model field ") + name + ": got " +
+        std::to_string(value) + ", maximum supported: " +
+        std::to_string(std::numeric_limits<int64_t>::max()) + ": " + path);
   }
   return static_cast<int64_t>(value);
 }
@@ -63,55 +80,97 @@ CompactTimbreModel CompactTimbreModel::load(const std::string& path,
                                             const ins::Place& place) {
   std::ifstream stream(path, std::ios::binary);
   if (!stream) {
-    throw std::runtime_error("unable to open compact timbre model: " + path);
+    throw std::runtime_error("unable to open compact timbre model file: " +
+                             path);
   }
 
   char magic[8] = {};
   stream.read(magic, sizeof(magic));
-  if (!stream || std::memcmp(magic, kMagic, sizeof(magic)) != 0) {
-    throw std::runtime_error("invalid compact timbre model magic: " + path);
+  if (!stream) {
+    throw std::runtime_error(
+        "compact timbre model is truncated while reading magic: " + path);
   }
-  const uint32_t version = read_u32(stream);
+  if (std::memcmp(magic, kMagic, sizeof(magic)) != 0) {
+    const std::string expected(kMagic, kMagic + sizeof(kMagic));
+    throw std::runtime_error(
+        "invalid compact timbre model magic: expected \"" + expected +
+        "\", got \"" + readable_text(magic, sizeof(magic)) + "\": " + path);
+  }
+  const uint32_t version = read_u32(stream, path, "version");
   if (version != kVersion) {
-    throw std::runtime_error("unsupported compact timbre model version");
+    throw std::runtime_error("unsupported compact timbre model version: got " +
+                             std::to_string(version) + ", supported version: " +
+                             std::to_string(kVersion) + ": " + path);
   }
-  const uint32_t dtype_code = read_u32(stream);
-  if (dtype_code != kDTypeFloat32 && dtype_code != kDTypeFloat64) {
-    throw std::runtime_error("unsupported compact timbre coefficient dtype");
+  char dtype_field[kDTypeFieldSize] = {};
+  stream.read(dtype_field, sizeof(dtype_field));
+  if (!stream) {
+    throw std::runtime_error(
+        "compact timbre model is truncated while reading dtype: " + path);
+  }
+  const std::string dtype_name =
+      readable_text(dtype_field, sizeof(dtype_field));
+  const bool is_float32 = dtype_name == "float32";
+  const bool is_float64 = dtype_name == "float64";
+  if (!is_float32 && !is_float64) {
+    throw std::runtime_error("unsupported compact timbre coefficient dtype: " +
+                             std::string("got \"") + dtype_name +
+                             "\"; supported dtypes: float32, float64: " + path);
   }
 
   CompactTimbreModel model;
   model.place_ = place;
-  model.info_.rows = checked_i64(read_u64(stream), "rows");
-  model.info_.cols = checked_i64(read_u64(stream), "cols");
-  model.info_.block_width = checked_i64(read_u64(stream), "block_width");
-  model.info_.segments = checked_i64(read_u64(stream), "segments");
-  model.info_.segment_length = checked_i64(read_u64(stream), "segment_length");
-  model.info_.active_bands = checked_i64(read_u64(stream), "active_bands");
-  model.info_.ref_f0 = read_f64(stream);
-  model.info_.rms_rel = read_f64(stream);
-  model.info_.max_band_rel = read_f64(stream);
+  model.info_.rows = checked_i64(read_u64(stream, path, "rows"), "rows", path);
+  model.info_.cols = checked_i64(read_u64(stream, path, "cols"), "cols", path);
+  model.info_.block_width =
+      checked_i64(read_u64(stream, path, "block_width"), "block_width", path);
+  model.info_.segments =
+      checked_i64(read_u64(stream, path, "segments"), "segments", path);
+  model.info_.segment_length = checked_i64(
+      read_u64(stream, path, "segment_length"), "segment_length", path);
+  model.info_.active_bands =
+      checked_i64(read_u64(stream, path, "active_bands"), "active_bands", path);
+  model.info_.ref_f0 = read_f64(stream, path, "ref_f0");
+  model.info_.rms_rel = read_f64(stream, path, "rms_rel");
+  model.info_.max_band_rel = read_f64(stream, path, "max_band_rel");
 
   const CompactTimbreModelInfo& info = model.info_;
   if (info.rows <= 0 || info.cols <= 0 || info.segments <= 0 ||
       info.segment_length <= 0) {
     throw std::runtime_error(
-        "compact timbre model has non-positive dimensions");
+        "invalid compact timbre model dimensions: rows=" +
+        std::to_string(info.rows) + ", cols=" + std::to_string(info.cols) +
+        ", segments=" + std::to_string(info.segments) +
+        ", segment_length=" + std::to_string(info.segment_length) +
+        "; expected all dimensions to be positive: " + path);
   }
   if (info.rows != info.segments * info.segment_length) {
     throw std::runtime_error(
-        "compact timbre model segment layout is inconsistent");
+        "invalid compact timbre model segment layout: rows=" +
+        std::to_string(info.rows) +
+        ", segments=" + std::to_string(info.segments) +
+        ", segment_length=" + std::to_string(info.segment_length) +
+        "; expected rows == segments * segment_length: " + path);
   }
   if (info.block_width <= 0 || info.cols % info.block_width != 0) {
     throw std::runtime_error(
-        "compact timbre model block width is inconsistent");
+        "invalid compact timbre model block width: cols=" +
+        std::to_string(info.cols) +
+        ", block_width=" + std::to_string(info.block_width) +
+        "; expected block_width > 0 and cols divisible by block_width: " +
+        path);
   }
   if (info.active_bands < 0 || info.active_bands > info.cols) {
     throw std::runtime_error(
-        "compact timbre model active band count is invalid");
+        "invalid compact timbre model active band count: active_bands=" +
+        std::to_string(info.active_bands) +
+        ", cols=" + std::to_string(info.cols) +
+        "; expected 0 <= active_bands <= cols: " + path);
   }
   if (!std::isfinite(info.ref_f0) || info.ref_f0 <= 0.0) {
-    throw std::runtime_error("compact timbre model ref_f0 is invalid");
+    throw std::runtime_error("invalid compact timbre model ref_f0: got " +
+                             std::to_string(info.ref_f0) +
+                             "; expected a positive finite number: " + path);
   }
 
   const size_t active_count = static_cast<size_t>(info.active_bands);
@@ -119,43 +178,50 @@ CompactTimbreModel CompactTimbreModel::load(const std::string& path,
   model.active_bands_i64_.resize(active_count);
   model.cycles_.resize(active_count);
   for (size_t i = 0; i < active_count; ++i) {
-    const uint32_t band = read_u32(stream);
+    const uint32_t band = read_u32(stream, path, "active_bands");
     if (band >= static_cast<uint64_t>(info.cols)) {
       throw std::runtime_error(
-          "compact timbre model active band is out of range");
+          "invalid compact timbre model active_bands[" + std::to_string(i) +
+          "]: got " + std::to_string(band) + ", expected value in [0, cols=" +
+          std::to_string(info.cols) + "): " + path);
     }
     model.active_bands_[i] = static_cast<int32_t>(band);
     model.active_bands_i64_[i] = static_cast<int64_t>(band);
   }
   for (size_t i = 0; i < active_count; ++i) {
-    model.cycles_[i] = static_cast<int64_t>(read_u32(stream));
+    model.cycles_[i] = static_cast<int64_t>(read_u32(stream, path, "cycles"));
   }
 
   const size_t coeff_count = active_count * static_cast<size_t>(info.segments);
   model.c1_.resize(coeff_count);
   model.c2_.resize(coeff_count);
   for (size_t i = 0; i < coeff_count; ++i) {
-    const double value = dtype_code == kDTypeFloat32
-                             ? static_cast<double>(read_f32(stream))
-                             : read_f64(stream);
+    const double value = is_float32
+                             ? static_cast<double>(read_f32(stream, path, "c1"))
+                             : read_f64(stream, path, "c1");
     if (!std::isfinite(value)) {
-      throw std::runtime_error(
-          "compact timbre model contains non-finite c1 coefficient");
+      throw std::runtime_error("invalid compact timbre model c1[" +
+                               std::to_string(i) + "]: got non-finite value " +
+                               std::to_string(value) + ": " + path);
     }
     model.c1_[i] = value;
   }
   for (size_t i = 0; i < coeff_count; ++i) {
-    const double value = dtype_code == kDTypeFloat32
-                             ? static_cast<double>(read_f32(stream))
-                             : read_f64(stream);
+    const double value = is_float32
+                             ? static_cast<double>(read_f32(stream, path, "c2"))
+                             : read_f64(stream, path, "c2");
     if (!std::isfinite(value)) {
-      throw std::runtime_error(
-          "compact timbre model contains non-finite c2 coefficient");
+      throw std::runtime_error("invalid compact timbre model c2[" +
+                               std::to_string(i) + "]: got non-finite value " +
+                               std::to_string(value) + ": " + path);
     }
     model.c2_[i] = value;
   }
   if (stream.peek() != std::ifstream::traits_type::eof()) {
-    throw std::runtime_error("compact timbre model has trailing data");
+    throw std::runtime_error(
+        "invalid compact timbre model: unexpected trailing data after "
+        "coefficients: " +
+        path);
   }
 
   const ins::Shape coeff_shape({info.segments, info.active_bands});
@@ -231,7 +297,10 @@ std::vector<double> CompactTimbreModel::sample_at_phases(
   const size_t cols = static_cast<size_t>(info_.cols);
   if (band_weights.size() != n * cols) {
     throw std::invalid_argument(
-        "band_weights size must equal phases.size() * cols");
+        "invalid band_weights: got " + std::to_string(band_weights.size()) +
+        " values for " + std::to_string(n) + " phases and " +
+        std::to_string(cols) + " bands; expected " + std::to_string(n * cols) +
+        " values");
   }
   if (n == 0) {
     return {};

@@ -96,10 +96,14 @@ CliOptions parse_args(int argc, char** argv) {
       try {
         port = std::stoi(value, &consumed);
       } catch (const std::exception&) {
-        throw std::invalid_argument("invalid --port value: " + value);
+        throw std::invalid_argument(
+            "invalid --port value \"" + value +
+            "\"; expected an integer in the range 1-65535");
       }
       if (consumed != value.size() || port <= 0 || port > 65535) {
-        throw std::invalid_argument("invalid --port value: " + value);
+        throw std::invalid_argument(
+            "invalid --port value \"" + value +
+            "\"; expected an integer in the range 1-65535");
       }
       options.port = port;
     } else if (arg == "--device") {

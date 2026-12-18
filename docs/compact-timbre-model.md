@@ -11,19 +11,19 @@ All integers and floats are little-endian.
 
 ```text
 offset  size  field
-0       8     magic = "SCTM0001"
-8       4     version = 1
-12      4     coefficient dtype: 0 = float32, 1 = float64
-16      8     rows
-24      8     cols
-32      8     block_width
-40      8     segments
-48      8     segment_length (rows / segments)
-56      8     active_bands
-64      8     ref_f0 (float64)
-72      8     rms_rel (float64)
-80      8     max_band_rel (float64)
-88      4*A   active_bands: uint32[A]
+0       8     magic = "SCTM0002"
+8       4     version = 2
+12      16    coefficient dtype: ASCII name, null-padded ("float32" or "float64")
+28      8     rows
+36      8     cols
+44      8     block_width
+52      8     segments
+60      8     segment_length (rows / segments)
+68      8     active_bands
+76      8     ref_f0 (float64)
+84      8     rms_rel (float64)
+92      8     max_band_rel (float64)
+100     4*A   active_bands: uint32[A]
 ...     4*A   cycles: uint32[A]
 ...     coeff c1: dtype[A][segments], band-major
 ...     coeff c2: dtype[A][segments], band-major
