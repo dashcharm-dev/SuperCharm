@@ -221,6 +221,66 @@ double interpolate_sample(const std::vector<double>& samples, double index) {
   return a + (b - a) * frac;
 }
 
+struct ParsedResamplerFlags {
+  int pitch_shift = 0;
+  int amplitude_modulation = 0;
+  bool has_normalize = false;
+  int normalize = 0;
+};
+
+ParsedResamplerFlags parse_resampler_flags(const std::string& flags) {
+  ParsedResamplerFlags parsed;
+  static const std::vector<std::string> kTwoCharFlags = {
+      "Hb", "Hv", "Ht", "Ho", "Hr", "He", "HG", "Mt", "Mb", "Mv"};
+  static const std::string kOneCharFlags = "feflofvfpvevogtABGPSpRDCZ";
+  std::size_t i = 0;
+  while (i < flags.size()) {
+    std::string key;
+    if (i + 1 < flags.size()) {
+      const std::string pair = flags.substr(i, 2);
+      for (const std::string& candidate : kTwoCharFlags) {
+        if (pair == candidate) {
+          key = candidate;
+          break;
+        }
+      }
+    }
+    if (key.empty() && kOneCharFlags.find(flags[i]) != std::string::npos) {
+      key = flags.substr(i, 1);
+    }
+    if (key.empty()) {
+      ++i;
+      continue;
+    }
+    i += key.size();
+    const std::size_t number_start = i;
+    if (i < flags.size() && (flags[i] == '+' || flags[i] == '-')) {
+      ++i;
+    }
+    while (i < flags.size() && flags[i] >= '0' && flags[i] <= '9') {
+      ++i;
+    }
+    const bool has_number = i > number_start;
+    int value = 0;
+    if (has_number) {
+      try {
+        value = std::stoi(flags.substr(number_start, i - number_start));
+      } catch (const std::exception&) {
+        value = 0;
+      }
+    }
+    if (key == "t" && has_number) {
+      parsed.pitch_shift = std::clamp(value, -120, 120);
+    } else if (key == "A" && has_number) {
+      parsed.amplitude_modulation = std::clamp(value, -100, 100);
+    } else if (key == "P") {
+      parsed.has_normalize = true;
+      parsed.normalize = has_number ? std::clamp(value, 0, 100) : 100;
+    }
+  }
+  return parsed;
+}
+
 std::string json_number(double value) {
   char buffer[64];
   std::snprintf(buffer, sizeof(buffer), "%.17g", value);
@@ -578,6 +638,7 @@ std::optional<ResamplerRenderResult> render_resampler(
       1,
       static_cast<int64_t>(std::llround(output_seconds * kOutputSampleRate)));
 
+  const ParsedResamplerFlags parsed_flags = parse_resampler_flags(params.flags);
   const auto source_time = [&](double output_time) {
     double source = 0.0;
     const double consonant_output = std::max(0.0, consonant_s) * velocity;
@@ -621,8 +682,10 @@ std::optional<ResamplerRenderResult> render_resampler(
     if (!have_source_pitch) {
       return 1.0;
     }
-    const double target_midi = static_cast<double>(params.tone_midi) +
-                               pitch_cents_at(output_time) / 100.0;
+    const double target_midi =
+        static_cast<double>(params.tone_midi) +
+        static_cast<double>(parsed_flags.pitch_shift) / 10.0 +
+        pitch_cents_at(output_time) / 100.0;
     return std::clamp(
         std::pow(2.0, (target_midi - *detected_midi) / 12.0), 0.05, 20.0);
   };
@@ -710,6 +773,38 @@ std::optional<ResamplerRenderResult> render_resampler(
   const double volume = params.volume / 100.0;
   for (double& sample : output) {
     sample *= volume;
+  }
+  if (parsed_flags.amplitude_modulation != 0 && params.pitch_cents.size() > 1) {
+    const double a = static_cast<double>(parsed_flags.amplitude_modulation);
+    const double dt = 1.0 / static_cast<double>(kOutputSampleRate);
+    for (int64_t i = 0; i < output_frames; ++i) {
+      const double t = static_cast<double>(i) / kOutputSampleRate;
+      const double left_time = t > dt ? t - dt : 0.0;
+      const double right_time =
+          t + dt < output_seconds ? t + dt : output_seconds;
+      const double derivative =
+          (pitch_cents_at(right_time) - pitch_cents_at(left_time)) /
+          (100.0 * (right_time - left_time));
+      const double gain = std::pow(5.0, 1e-4 * a * derivative);
+      output[static_cast<std::size_t>(i)] *= gain;
+    }
+  }
+  if (parsed_flags.has_normalize && parsed_flags.normalize > 0) {
+    double peak = 0.0;
+    for (double sample : output) {
+      peak = std::max(peak, std::fabs(sample));
+    }
+    if (peak > 1e-9) {
+      const double target_peak = 0.8912509381337456;
+      const double strength =
+          parsed_flags.normalize < 100
+              ? static_cast<double>(parsed_flags.normalize) / 100.0
+              : 1.0;
+      const double gain = 1.0 + (target_peak / peak - 1.0) * strength;
+      for (double& sample : output) {
+        sample *= gain;
+      }
+    }
   }
   ResamplerRenderResult result;
   result.sample_rate = kOutputSampleRate;

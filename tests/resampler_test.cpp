@@ -182,6 +182,37 @@ TEST(ResamplerRenderTest, ResamplesDurationAndPitch) {
   EXPECT_NEAR(half_peak, peak * 0.5, 0.05);
 }
 
+TEST(ResamplerRenderTest, AppliesPitchShiftAndNormalizeFlags) {
+  const std::vector<double> input = make_sine(220.0, 0.4, 44100, 0.5);
+  supercharm::engine::ResamplerParams params;
+  params.tone_midi = 57;
+  params.velocity = 100.0;
+  params.offset_ms = 0.0;
+  params.required_ms = 300.0;
+  params.consonant_ms = 0.0;
+  params.cutoff_ms = 0.0;
+  params.volume = 50.0;
+  params.tempo = 120.0;
+  params.pitch_cents = {0};
+  params.flags = "t10";
+  std::string error;
+  auto result =
+      supercharm::engine::render_resampler(input, 44100, params, &error);
+  ASSERT_TRUE(result.has_value()) << error;
+  const double shifted_frequency =
+      estimate_frequency(result->samples, result->sample_rate);
+  EXPECT_NEAR(shifted_frequency, 233.08, 20.0);
+
+  params.flags = "P100";
+  result = supercharm::engine::render_resampler(input, 44100, params, &error);
+  ASSERT_TRUE(result.has_value()) << error;
+  double peak = 0.0;
+  for (double sample : result->samples) {
+    peak = std::max(peak, std::fabs(sample));
+  }
+  EXPECT_NEAR(peak, 0.8912509381, 0.01);
+}
+
 TEST(ResamplerRenderTest, ReportsUnreadableArguments) {
   std::string error;
   EXPECT_FALSE(

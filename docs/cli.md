@@ -52,7 +52,14 @@ mono 16-bit WAV at 44.1 kHz. Pitch estimation is automatic and the renderer
 uses overlap-add granular pitch shifting with phase-period alignment. Missing
 optional arguments use UTAU defaults (`required_ms=1000`, `tempo=120`,
 `pitch=AA`), and the classic unquoted empty-flags 12-argument quirk is
-accepted. Unknown flags in the flags string are ignored.
+accepted. Supported resampler flags include `t` (pitch shift in 10-cent
+steps), `A` (amplitude modulation following the pitch derivative), and `P`
+(peak normalization, optional 0-100 strength). Other UTAU flags are accepted
+and ignored.
+
+A matching OpenUtau manifest is shipped at `tools/openutau/SuperCharm.yaml`
+and copied beside the built executable; place it next to the executable in
+OpenUtau's Resamplers folder so OpenUtau can discover the exposed expressions.
 
 ### Resampler client
 
@@ -63,7 +70,10 @@ SuperCharm.exe --resampler --client --host 127.0.0.1 --port 8693 <arguments...>
 The client path does not initialize Insight7, CUDA/GPU contexts, voicebanks,
 or engine modules. It reads the input WAV, sends a
 `supercharm-resampler-request-v1` JSON payload to `POST /v1/resample`, and
-writes the returned WAV to `<output.wav>`.
+writes the returned WAV to `<output.wav>`. When the target is loopback plain
+HTTP and no daemon is listening, the client automatically starts a detached
+same-executable daemon with `--resampler-only` (stdio redirected away from
+the caller) and retries the request.
 
 `--host` defaults to `127.0.0.1`; `--port` defaults to `8693`. Pass `--tls`
 for HTTPS, and pass the token through `--auth-token-file <path>` or
@@ -88,7 +98,10 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto \
 ```
 
 Loads Insight7 and shared models once and serves `GET /v1/health`,
-`POST /v1/synthesize`, and `POST /v1/resample`.
+`POST /v1/synthesize`, and `POST /v1/resample`. With `--resampler-only` (or
+when auto-started by a resampler client) no synthesis voicebanks are loaded;
+`POST /v1/resample` remains available and `/v1/synthesize` returns a clear
+error until a daemon with voicebanks is started.
 
 Requests are queued and dispatched through a short configurable batching
 window (`--scheduler-window-ms`, default `2` ms) to per-device worker threads;

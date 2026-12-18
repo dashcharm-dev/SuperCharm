@@ -47,6 +47,11 @@
   (PCM/float and channel downmix), int12 pitch decoding, automatic source pitch
   detection, phase-aligned granular pitch shifting, duration/consonant/cutoff/
   volume handling, and resampler client/server JSON transport.
+- Added OpenUtau resampler manifest (`tools/openutau/SuperCharm.yaml`, copied
+  beside the executable) and resampler flag handling for `t` pitch shift,
+  `A` amplitude modulation, and `P` normalization.
+- Added `--resampler-only` daemon mode and automatic detached daemon startup
+  for loopback resampler clients when no daemon is listening.
 - Added built-in OpenSSL HTTPS for daemon and clients (`--tls`,
   `--tls-cert`, `--tls-key`) with Bearer auth support.
 - Reworked daemon scheduling into a request queue with configurable batching

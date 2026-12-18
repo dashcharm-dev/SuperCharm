@@ -1,9 +1,11 @@
 ﻿#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <fstream>
 #include <iostream>
@@ -24,6 +26,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -66,6 +69,7 @@ struct CliOptions {
   std::string fricative_model_path;
   std::string output_path;
   int scheduler_window_ms = 2;
+  bool resampler_only = false;
   std::vector<std::string> positional;
 };
 
@@ -98,6 +102,8 @@ void print_usage(std::ostream& out) {
       << "  --scheduler-window-ms <ms>   Daemon batching window in "
          "milliseconds "
          "(default 2)\n"
+      << "  --resampler-only             Daemon mode without synthesis "
+         "voicebanks (resampler endpoint only)\n"
       << "  --auth-token-file <path>     Read a remote authentication token "
          "from a file\n"
       << "  --allow-insecure-remote      Allow plain HTTP on a non-loopback "
@@ -209,6 +215,8 @@ CliOptions parse_args(int argc, char** argv) {
       options.assets_dir = require_value(argc, argv, i, arg);
     } else if (arg == "--manifest") {
       options.manifest = require_value(argc, argv, i, arg);
+    } else if (arg == "--resampler-only") {
+      options.resampler_only = true;
     } else if (!arg.empty() && arg.rfind("--", 0) == 0) {
       throw std::invalid_argument("unknown option: " + arg);
     } else {
@@ -447,27 +455,133 @@ bool select_voicebank(const std::vector<VoicebankBankConfig>& banks,
   return false;
 }
 
-void register_executable_backend_dir() {
+std::string executable_path() {
 #ifdef _WIN32
   char buffer[MAX_PATH] = {};
   const DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
   if (length == 0 || length >= MAX_PATH) {
-    return;
+    return {};
   }
-  std::string path(buffer, length);
+  return std::string(buffer, length);
 #else
   char buffer[4096] = {};
   const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
   if (length <= 0) {
+    return {};
+  }
+  return std::string(buffer, static_cast<size_t>(length));
+#endif
+}
+
+void register_executable_backend_dir() {
+  const std::string path = executable_path();
+  if (path.empty()) {
     return;
   }
-  std::string path(buffer, static_cast<size_t>(length));
-#endif
   const std::size_t separator = path.find_last_of("\\/");
   if (separator != std::string::npos) {
     ins::add_backend_search_path(path.substr(0, separator));
   }
 }
+
+bool spawn_detached_resampler_daemon(const std::string& host,
+                                     int port,
+                                     std::string* error) {
+  const std::string exe = executable_path();
+  if (exe.empty()) {
+    if (error) {
+      *error = "unable to locate the SuperCharm executable for auto-start";
+    }
+    return false;
+  }
+  const std::string port_text = std::to_string(port);
+#ifdef _WIN32
+  std::string command_line = "\"" + exe +
+                             "\" --backend-daemon --resampler-only --host " +
+                             host + " --port " + port_text;
+  std::vector<char> mutable_command(command_line.begin(), command_line.end());
+  mutable_command.push_back('\0');
+  STARTUPINFOA startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  SECURITY_ATTRIBUTES attributes{};
+  attributes.nLength = sizeof(attributes);
+  attributes.bInheritHandle = TRUE;
+  HANDLE null_device = CreateFileA("NUL",
+                                   GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   &attributes,
+                                   OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL,
+                                   nullptr);
+  BOOL inherit = FALSE;
+  if (null_device != INVALID_HANDLE_VALUE) {
+    startup.dwFlags |= STARTF_USESTDHANDLES;
+    startup.hStdInput = null_device;
+    startup.hStdOutput = null_device;
+    startup.hStdError = null_device;
+    inherit = TRUE;
+  }
+  const BOOL launched = CreateProcessA(exe.c_str(),
+                                       mutable_command.data(),
+                                       nullptr,
+                                       nullptr,
+                                       inherit,
+                                       CREATE_NO_WINDOW,
+                                       nullptr,
+                                       nullptr,
+                                       &startup,
+                                       &process);
+  const DWORD launch_error = launched ? 0 : GetLastError();
+  if (null_device != INVALID_HANDLE_VALUE) {
+    CloseHandle(null_device);
+  }
+  if (!launched) {
+    if (error) {
+      *error = "failed to auto-start SuperCharm daemon: Win32 error " +
+               std::to_string(launch_error);
+    }
+    return false;
+  }
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return true;
+#else
+  const pid_t pid = fork();
+  if (pid < 0) {
+    if (error) {
+      *error = std::string("failed to auto-start SuperCharm daemon: fork: ") +
+               std::strerror(errno);
+    }
+    return false;
+  }
+  if (pid == 0) {
+    setsid();
+    const int null_device = open("/dev/null", O_RDWR);
+    if (null_device >= 0) {
+      dup2(null_device, STDIN_FILENO);
+      dup2(null_device, STDOUT_FILENO);
+      dup2(null_device, STDERR_FILENO);
+      if (null_device > STDERR_FILENO) {
+        close(null_device);
+      }
+    }
+    execl(exe.c_str(),
+          exe.c_str(),
+          "--backend-daemon",
+          "--resampler-only",
+          "--host",
+          host.c_str(),
+          "--port",
+          port_text.c_str(),
+          static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  return true;
+#endif
+}
+
+bool is_loopback_host(const std::string& host);
 
 void write_stdout_binary(const std::string& data,
                          const std::string& description,
@@ -605,6 +719,26 @@ int run_resampler(const CliOptions& options) {
                                                     token,
                                                     &error,
                                                     client_options);
+    if (!response.has_value() && is_loopback_host(options.host) &&
+        !options.use_tls) {
+      std::string start_error;
+      if (spawn_detached_resampler_daemon(
+              options.host, options.port, &start_error)) {
+        for (int attempt = 0; attempt < 50 && !response.has_value();
+             ++attempt) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(100));
+          response = supercharm::net::http_post_json(options.host,
+                                                     options.port,
+                                                     "/v1/resample",
+                                                     payload,
+                                                     token,
+                                                     &error,
+                                                     client_options);
+        }
+      } else if (error.empty()) {
+        error = start_error;
+      }
+    }
     if (!response.has_value()) {
       std::cerr << "error: " << error << "\n";
       return 1;
@@ -928,6 +1062,14 @@ supercharm::net::HttpServerResponse daemon_handler(
         return response;
       }
     }
+    if (state->banks.empty()) {
+      response.status_code = 400;
+      response.body = json_error_body(
+          "daemon was started with --resampler-only and has no synthesis "
+          "voicebank; start it with --voicebank/--vocal-model/"
+          "--fricative-model or --voicebank-manifest");
+      return response;
+    }
     std::string error;
     auto synth_request =
         supercharm::engine::parse_synthesis_request_json(request.body, &error);
@@ -1067,23 +1209,26 @@ supercharm::net::HttpServerResponse daemon_handler(
 int run_daemon(const CliOptions& options) {
   std::vector<VoicebankBankConfig> bank_configs;
   std::string manifest_error;
-  if (!options.voicebank_manifest.empty()) {
-    if (!load_voicebank_manifest(
-            options.voicebank_manifest, &bank_configs, &manifest_error)) {
-      std::cerr << "error: " << manifest_error << "\n";
-      return 1;
+  if (!options.resampler_only) {
+    if (!options.voicebank_manifest.empty()) {
+      if (!load_voicebank_manifest(
+              options.voicebank_manifest, &bank_configs, &manifest_error)) {
+        std::cerr << "error: " << manifest_error << "\n";
+        return 1;
+      }
+    } else {
+      if (options.voicebank_dir.empty() || options.vocal_model_path.empty() ||
+          options.fricative_model_path.empty()) {
+        throw std::invalid_argument(
+            "backend daemon requires --voicebank, --vocal-model, and "
+            "--fricative-model, or --voicebank-manifest <path> (or pass "
+            "--resampler-only)");
+      }
+      bank_configs.push_back(VoicebankBankConfig{"default",
+                                                 options.voicebank_dir,
+                                                 options.vocal_model_path,
+                                                 options.fricative_model_path});
     }
-  } else {
-    if (options.voicebank_dir.empty() || options.vocal_model_path.empty() ||
-        options.fricative_model_path.empty()) {
-      throw std::invalid_argument(
-          "backend daemon requires --voicebank, --vocal-model, and "
-          "--fricative-model, or --voicebank-manifest <path>");
-    }
-    bank_configs.push_back(VoicebankBankConfig{"default",
-                                               options.voicebank_dir,
-                                               options.vocal_model_path,
-                                               options.fricative_model_path});
   }
   if (options.use_tls &&
       (options.tls_cert.empty() || options.tls_key.empty())) {
@@ -1162,6 +1307,8 @@ int run_daemon(const CliOptions& options) {
   std::cout << "SuperCharm daemon listening on "
             << (options.use_tls ? "https://" : "http://") << options.host << ":"
             << options.port << " (devices=" << device_summary
+            << ", voicebanks=" << state->banks.size() << ", mode="
+            << (options.resampler_only ? "resampler-only" : "synthesis")
             << ", auth=" << (state->auth_token.empty() ? "disabled" : "bearer")
             << ")\n"
             << std::flush;
