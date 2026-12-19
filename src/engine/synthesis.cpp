@@ -629,7 +629,24 @@ std::optional<SynthesisResult> synthesize(
       pitch_notes.push_back(pitch_note);
     }
   }
-  PitchEvaluator pitch(pitch_notes, std::nullopt);
+  std::optional<std::vector<PitchCurvePoint>> pitch_curve;
+  if (!request.pitch_curve.empty()) {
+    pitch_curve.emplace();
+    pitch_curve->reserve(request.pitch_curve.size());
+    for (size_t i = 0; i < request.pitch_curve.size(); i++) {
+      const auto& source = request.pitch_curve[i];
+      if (i > 0 && !(source.time_seconds > request.pitch_curve[i - 1].time_seconds)) {
+        return fail("pitch_curve entries must be strictly increasing in time_seconds");
+      }
+      PitchCurvePoint point;
+      point.timeSeconds = source.time_seconds;
+      point.hasMidiPitch = true;
+      point.midiPitch = source.midi_pitch;
+      point.interpolation = source.interpolation;
+      pitch_curve->push_back(point);
+    }
+  }
+  PitchEvaluator pitch(pitch_notes, pitch_curve);
 
   std::string render_error;
   auto mix = render_voice(request,
