@@ -73,3 +73,6 @@
   window (`--scheduler-window-ms`), per-device worker threads, least-loaded
   device routing, and named multi-voicebank manifests
   (`--voicebank-manifest`).
+- `SuperCharm.exe` now accepts UTAU/OpenUtau positional resampler arguments
+  directly (no `--resampler` switch), matching OpenUtau's `ExeResampler`
+  invocation; integration tests cover the bare invocation layout.

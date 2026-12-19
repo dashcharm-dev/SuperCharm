@@ -243,6 +243,22 @@ def main() -> int:
             raise RuntimeError(f"one-shot resampler failed: {local.stderr}")
         local_bytes = local_output.read_bytes()
 
+        bare_output = temp / "openutau-bare.wav"
+        bare = subprocess.run(
+            [str(exe)] + resampler_args(bare_output, input_wav)[1:],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if bare.returncode != 0:
+            raise RuntimeError(
+                f"OpenUtau-style bare resampler invocation failed: {bare.stderr}"
+            )
+        if bare_output.read_bytes() != local_bytes:
+            raise RuntimeError(
+                "bare OpenUtau-style resampler output differs from --resampler output"
+            )
+
         token = "integration-secret"
         env = os.environ.copy()
         env["SUPERCHARM_AUTH_TOKEN"] = token

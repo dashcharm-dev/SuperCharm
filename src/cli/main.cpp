@@ -1488,10 +1488,11 @@ int main(int argc, char** argv) {
     if (options.backend_daemon) {
       return run_daemon(options);
     }
-    if (options.client && !options.resampler) {
+    if (options.client && !options.resampler && options.positional.size() < 2) {
       return run_client(options);
     }
-    if (options.resampler) {
+    if (options.resampler ||
+        (!options.client && options.positional.size() >= 2)) {
       return run_resampler(options);
     }
     print_usage(std::cout);
