@@ -60,6 +60,9 @@ and ignored.
 A matching OpenUtau manifest is shipped at `tools/openutau/SuperCharm.yaml`
 and copied beside the built executable; place it next to the executable in
 OpenUtau's Resamplers folder so OpenUtau can discover the exposed expressions.
+OpenUtau and UTAU invoke external resamplers without any mode switch, so
+`SuperCharm.exe` also accepts the positional layout directly (without
+`--resampler`) when at least two positional arguments are present.
 
 ### Resampler client
 
