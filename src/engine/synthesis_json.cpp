@@ -242,6 +242,24 @@ bool read_pitch_note(const Jv& value,
   return true;
 }
 
+bool read_pitch_curve_point(const Jv& value,
+                            size_t index,
+                            SynthPitchCurvePoint& point,
+                            std::string* error) {
+  const std::string path = "pitch_curve[" + std::to_string(index) + "]";
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"" + path + "\": expected an object, got " +
+                    type_name(value.t) + " (" + describe_value(value) + ")");
+  }
+  return read_required_number(
+             value, "time_seconds", path, point.time_seconds, error) &&
+         read_required_number(
+             value, "midi_pitch", path, point.midi_pitch, error) &&
+         read_optional_number(
+             value, "interpolation", path, point.interpolation, error);
+}
+
 bool read_voice(const Jv& value, VoiceSlotParams& voice, std::string* error) {
   if (value.t != Jv::OBJ) {
     return fail(error,
@@ -466,6 +484,25 @@ std::optional<SynthesisRequest> parse_synthesis_request_json(
       for (size_t i = 0; i < pitch_notes->a.size(); i++) {
         if (!read_pitch_note(
                 pitch_notes->a[i], i, request.pitch_notes[i], error)) {
+          return std::nullopt;
+        }
+      }
+    }
+  }
+
+  if (const Jv* pitch_curve = root.get("pitch_curve")) {
+    if (pitch_curve->t != Jv::NUL) {
+      if (pitch_curve->t != Jv::ARR) {
+        if (error) {
+          *error =
+              "field \"pitch_curve\": expected an array of pitch curve points";
+        }
+        return std::nullopt;
+      }
+      request.pitch_curve.resize(pitch_curve->a.size());
+      for (size_t i = 0; i < pitch_curve->a.size(); i++) {
+        if (!read_pitch_curve_point(
+                pitch_curve->a[i], i, request.pitch_curve[i], error)) {
           return std::nullopt;
         }
       }

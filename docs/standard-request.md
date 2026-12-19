@@ -83,6 +83,11 @@ produced by any frontend or tool.
   `coda_stage`.
 - `pitch_notes`: optional array overriding the pitch track; if omitted, pitch
   notes are derived from `notes`.
+- `pitch_curve`: optional array of `{"time_seconds", "midi_pitch",
+  "interpolation"}` points (strictly increasing times). When present it
+  overrides pitch evaluation with continuous linear interpolation between
+  points (or stepwise when `interpolation` is `1`), carrying front-end pitch
+  bends and vibrato curves into the engine.
 - `voice`: optional engine voice parameters. Missing fields keep the defaults
   shown above.
 - `timbre_filter`: `null`, an array of filter values, or

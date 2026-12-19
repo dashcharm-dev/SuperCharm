@@ -73,12 +73,19 @@ struct CoreContinuationParams {
   bool to_right = false;
 };
 
+struct SynthPitchCurvePoint {
+  double time_seconds = 0.0;
+  double midi_pitch = 60.0;
+  double interpolation = 0.0;
+};
+
 struct SynthesisRequest {
   double sample_rate = 16000.0;
   double total_seconds = 0.0;
   std::string voicebank;
   std::vector<SynthNote> notes;
   std::vector<SynthPitchNote> pitch_notes;
+  std::vector<SynthPitchCurvePoint> pitch_curve;
   VoiceSlotParams voice;
   Gains timbre_filter;
   std::vector<TechniqueEvent> techniques;
