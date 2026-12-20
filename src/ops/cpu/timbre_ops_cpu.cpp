@@ -243,21 +243,25 @@ void accumulate_harmonic_bands(const double* wave,
   const int bin_count = end_bin - start_bin + 1;
   const int first_band = (start_bin * 8000) / n;
   const int last_band = (end_bin * 8000) / n;
+  std::vector<int> first_bin(static_cast<size_t>(last_band - first_band + 1),
+                             -1);
+  std::vector<int> last_bin(first_bin.size(), -1);
+  for (int bi = 0; bi < bin_count; ++bi) {
+    const int band = ((start_bin + bi) * 8000) / n;
+    const size_t band_index = static_cast<size_t>(band - first_band);
+    if (first_bin[band_index] < 0) {
+      first_bin[band_index] = bi;
+    }
+    last_bin[band_index] = bi;
+  }
 #pragma omp parallel for schedule(dynamic, 1)
   for (int band = first_band; band <= last_band; ++band) {
     if (!contains_band(selected_bands, selected_count, band)) {
       continue;
     }
-    int first_bi = -1;
-    int last_bi = -1;
-    for (int bi = 0; bi < bin_count; ++bi) {
-      if (((start_bin + bi) * 8000) / n == band) {
-        if (first_bi < 0) {
-          first_bi = bi;
-        }
-        last_bi = bi;
-      }
-    }
+    const size_t band_index = static_cast<size_t>(band - first_band);
+    const int first_bi = first_bin[band_index];
+    const int last_bi = last_bin[band_index];
     if (first_bi < 0) {
       continue;
     }

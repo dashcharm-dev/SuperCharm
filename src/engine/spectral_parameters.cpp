@@ -179,10 +179,26 @@ void fillClearBandWeights(std::vector<double>& weights,
                           const std::vector<std::optional<Slot3>>& start_slots,
                           const std::vector<std::optional<Slot3>>& end_slots,
                           double morph,
-                          double tract_scale) {
+                          double tract_scale,
+                          int* active_lo,
+                          int* active_hi) {
   const double band_count = static_cast<double>(weights.size());
   const double hz_limit = band_count * 8.0;
-  std::fill(weights.begin(), weights.end(), 0.0);
+  if (active_lo != nullptr && active_hi != nullptr) {
+    const int previous_lo =
+        std::clamp(*active_lo, 0, static_cast<int>(weights.size()));
+    const int previous_hi =
+        std::clamp(*active_hi, -1, static_cast<int>(weights.size()) - 1);
+    if (previous_hi >= previous_lo) {
+      std::fill(weights.begin() + previous_lo,
+                weights.begin() + previous_hi + 1,
+                0.0);
+    }
+    *active_lo = static_cast<int>(weights.size());
+    *active_hi = -1;
+  } else {
+    std::fill(weights.begin(), weights.end(), 0.0);
+  }
   const size_t slot_count = std::max(start_slots.size(), end_slots.size());
   for (size_t i = 0; i < slot_count; i++) {
     const std::optional<Slot3> slot_a =
@@ -207,7 +223,16 @@ void fillClearBandWeights(std::vector<double>& weights,
       if (j < 0 || j >= band_count) {
         continue;
       }
-      weights[static_cast<size_t>(j)] += amplitude;
+      const int band = static_cast<int>(j);
+      weights[static_cast<size_t>(band)] += amplitude;
+      if (active_lo != nullptr && active_hi != nullptr) {
+        if (band < *active_lo) {
+          *active_lo = band;
+        }
+        if (band > *active_hi) {
+          *active_hi = band;
+        }
+      }
     }
   }
 }

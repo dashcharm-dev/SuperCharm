@@ -48,6 +48,8 @@ void fillClearBandWeights(std::vector<double>& weights,
                           const std::vector<std::optional<Slot3>>& start_slots,
                           const std::vector<std::optional<Slot3>>& end_slots,
                           double morph,
-                          double tract_scale);
+                          double tract_scale,
+                          int* active_lo = nullptr,
+                          int* active_hi = nullptr);
 
 }  // namespace supercharm::engine

@@ -202,6 +202,8 @@ std::optional<RenderOut> render(
   std::vector<double> pending_tail_rows;
   std::vector<double> pending_tail_weights;
   std::vector<size_t> pending_tail_indices;
+  int cf_active_lo = static_cast<int>(cf_weights.size());
+  int cf_active_hi = -1;
   pending_tail_rows.reserve(kResponseBatchSize);
   pending_tail_weights.reserve(kResponseBatchSize * voiced_weights.size());
   pending_tail_indices.reserve(kResponseBatchSize);
@@ -327,6 +329,23 @@ std::optional<RenderOut> render(
     const auto stage_start_slots = toSlot3(stage.startSlots);
     const auto stage_end_slots = toSlot3(stage.endSlots);
     const auto stage_left_slots = toSlot3(stage.leftSlots);
+    const bool precompute_trimmed_slots = do_f1 && consonant_mode;
+    std::array<std::vector<std::optional<Slot3>>, 3> trimmed_start_modes;
+    std::array<std::vector<std::optional<Slot3>>, 3> trimmed_end_modes;
+    std::array<std::vector<std::optional<Slot3>>, 3> trimmed_left_modes;
+    if (precompute_trimmed_slots) {
+      constexpr std::array<double, 3> kTrimModeMorphs = {0.0, 0.5, 1.0};
+      for (size_t mode = 0; mode < kTrimModeMorphs.size(); ++mode) {
+        trimmed_start_modes[mode] = toSlot3(trimConsonantSlots(
+            stage.startSlots, kTrimModeMorphs[mode], stage.stageType));
+        trimmed_end_modes[mode] = toSlot3(trimConsonantSlots(
+            stage.endSlots, kTrimModeMorphs[mode], stage.stageType));
+        if (stage.hasLeftSlots) {
+          trimmed_left_modes[mode] = toSlot3(trimConsonantSlots(
+              stage.leftSlots, kTrimModeMorphs[mode], stage.stageType));
+        }
+      }
+    }
     bool voiced_cache_valid = false;
     const void* voiced_cached_start = nullptr;
     const void* voiced_cached_end = nullptr;
@@ -350,23 +369,15 @@ std::optional<RenderOut> render(
           stage.hasLeftSlots && stage.hasSplitSample && t < stage.splitSample;
       if (stage.hasVoicedLane && t_index < owners.size() &&
           owners[t_index] == stage.sidx && t_index < total) {
-        std::vector<std::optional<Slot3>> trimmed_start;
-        std::vector<std::optional<Slot3>> trimmed_end;
-        std::vector<std::optional<Slot3>> trimmed_left;
         const std::vector<std::optional<Slot3>>* start3 = &stage_start_slots;
         const std::vector<std::optional<Slot3>>* end3 = &stage_end_slots;
         const std::vector<std::optional<Slot3>>* left3 = &stage_left_slots;
-        if (do_f1 && consonant_mode) {
-          trimmed_start = toSlot3(
-              trimConsonantSlots(stage.startSlots, morph, stage.stageType));
-          trimmed_end = toSlot3(
-              trimConsonantSlots(stage.endSlots, morph, stage.stageType));
-          start3 = &trimmed_start;
-          end3 = &trimmed_end;
+        if (precompute_trimmed_slots) {
+          const size_t mode = morph < 0.3 ? 0 : (morph < 0.7 ? 1 : 2);
+          start3 = &trimmed_start_modes[mode];
+          end3 = &trimmed_end_modes[mode];
           if (stage.hasLeftSlots) {
-            trimmed_left = toSlot3(
-                trimConsonantSlots(stage.leftSlots, morph, stage.stageType));
-            left3 = &trimmed_left;
+            left3 = &trimmed_left_modes[mode];
           }
         }
         const double band_f0 = f0_at(t_index);
@@ -430,8 +441,13 @@ std::optional<RenderOut> render(
                             morph == cf_cached_morph &&
                             stage.tractScale == cf_cached_tract;
         if (!cf_hit) {
-          fillClearBandWeights(
-              cf_weights, clear_start, clear_end, morph, stage.tractScale);
+          fillClearBandWeights(cf_weights,
+                               clear_start,
+                               clear_end,
+                               morph,
+                               stage.tractScale,
+                               &cf_active_lo,
+                               &cf_active_hi);
           cf_cache_valid = true;
           cf_cached_start = &clear_start;
           cf_cached_end = &clear_end;
