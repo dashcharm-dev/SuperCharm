@@ -124,6 +124,7 @@ add_library(
   src/engine/resampler.cpp
   src/engine/scoreplan.cpp
   src/engine/spectral_parameters.cpp
+  src/engine/stage_type.cpp
   src/engine/stagelayout.cpp
   src/engine/synthesis.cpp
   src/engine/synthesis_json.cpp

@@ -19,20 +19,6 @@ const double NAN_D = std::numeric_limits<double>::quiet_NaN();
 // 才关；offline-engine.js:3300）
 constexpr bool VOICED_ONSET_SPAN = true;
 
-// SPAN_ONSET_TYPES（offline-engine.js:3303）
-bool isSpanOnsetType(const std::string& t) {
-  return t == "爆破清音" || t == "英语bglr清擦音" || t == "清摩擦音" ||
-         t == "破擦音" || t == "清辅音后的浊辅音" || t == "爆破声带音" ||
-         t == "_9548" || t == "_9549";
-}
-
-bool containsAny(const std::string& s,
-                 std::initializer_list<const char*> subs) {
-  for (const char* k : subs)
-    if (s.find(k) != std::string::npos) return true;
-  return false;
-}
-
 // UTF-8 首 code point
 unsigned cpFirst(const std::string& s) {
   if (s.empty()) return 0;
@@ -65,15 +51,14 @@ std::vector<double> geosOf(const BuildPhonemeOpts& o, const std::string& id) {
 
 }  // namespace
 
-bool isVoicedOnsetType(const std::optional<std::string>& stageType) {
-  return stageType.has_value() &&
-         (*stageType == "浊辅音" || *stageType == "浊辅音过度到元音");
+bool isVoicedOnsetType(const std::optional<StageType>& stageType) {
+  return stageType.has_value() && isVoicedOnsetStageType(*stageType);
 }
 
-std::string stageSpanKind(const std::optional<std::string>& stageType) {
+std::string stageSpanKind(const std::optional<StageType>& stageType) {
   if (!stageType.has_value()) return "core";
-  if (*stageType == "过度声带音") return "transition";
-  return isSpanOnsetType(*stageType) ? "onset" : "core";
+  if (*stageType == StageType::VoicedTransition) return "transition";
+  return isSpanOnsetStageType(*stageType) ? "onset" : "core";
 }
 
 std::map<std::string, std::vector<std::optional<double>>> onsetSubGeometries(
@@ -180,14 +165,15 @@ double jsInterp(
 }  // namespace
 
 std::optional<double> expanderStageGeometry(const std::string& ipa,
-                                            const std::string& stageType,
+                                            StageType stageType,
                                             const ExpanderOpts& opts) {
   const ExpanderGeo& G = expanderGeo();
-  if (stageType == "过度声带音") return G.transition;
-  if (stageType == "普通声带音" || stageType == "浊辅音")
+  if (stageType == StageType::VoicedTransition) return G.transition;
+  if (stageType == StageType::VoicedCore ||
+      stageType == StageType::VoicedConsonant)
     return opts.prevBurstGeo.has_value() ? G.nucleus - *opts.prevBurstGeo
                                          : G.nucleus;
-  if (stageType == "爆破清音") {
+  if (stageType == StageType::VoicelessPlosive) {
     if (opts.wordInitial) {
       auto it = G.stopWordInitial.find(ipa);
       return it != G.stopWordInitial.end() ? it->second
@@ -196,7 +182,7 @@ std::optional<double> expanderStageGeometry(const std::string& ipa,
     auto it = G.stop.find(ipa);
     return it != G.stop.end() ? it->second : G.stopDefault;
   }
-  if (stageType == "爆破声带音") {
+  if (stageType == StageType::VoicedPlosive) {
     if (opts.wordInitial) {
       auto it = G.burstWordInitial.find(ipa);
       return it != G.burstWordInitial.end() ? it->second
@@ -204,29 +190,29 @@ std::optional<double> expanderStageGeometry(const std::string& ipa,
     }
     return G.burst;
   }
-  if (stageType == "清摩擦音")
+  if (stageType == StageType::ClearFricative)
     return isAffricateIpa(ipa)
                ? (opts.aspirated ? G.affricateFricGeo : G.affricateFricGeoPlain)
                : G.sibilantGeo;
-  if (stageType == "清辅音后的浊辅音")
+  if (stageType == StageType::VoicedConsonantAfterVoiceless)
     return isAffricateIpa(ipa) ? G.affricateVoicedGeo : G.sibilantVoicedGeo;
   return std::nullopt;
 }
 
 std::optional<double> expanderClearGeometry(const std::string& ipa,
-                                            const std::string& stageType,
+                                            StageType stageType,
                                             double geometry,
                                             const std::string& vowelIpa,
                                             const ExpanderOpts& opts) {
   const ExpanderGeo& G = expanderGeo();
-  if (stageType == "爆破清音") {
+  if (stageType == StageType::VoicelessPlosive) {
     if (opts.wordInitial) return geometry * G.clearMulWordInitial;
     const double extra =
         ipa != "p" ? G.clearExtraNonP
                    : (vowelIpa != "i" ? G.clearExtraPNonI : G.clearExtraNonP);
     return geometry + extra;
   }
-  if (stageType == "清摩擦音")
+  if (stageType == StageType::ClearFricative)
     return isAffricateIpa(ipa)
                ? (opts.aspirated ? G.affricateClear : G.affricateClearPlain)
                : G.sibilantClear;
@@ -305,7 +291,7 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
       for (double g : geos) totalGeo += g;
       const auto ngIt = o.noteGeoById.find(n.id);
       const double noteGeo = ngIt != o.noteGeoById.end() ? ngIt->second : 0;
-      std::vector<std::string> types;
+      std::vector<StageType> types;
       if (auto tIt = o.onsetTypeById.find(n.id); tIt != o.onsetTypeById.end())
         types = tIt->second;
       const double onsetNat =
@@ -333,9 +319,9 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
             })(onsetSpec->sym);
         if (capS > 0) {
           for (size_t s = 0; s < durs.size(); s++) {
-            const std::string& tt = s < types.size() ? types[s] : std::string();
-            if (!containsAny(tt, {"清摩擦音", "英语bglr清擦音", "破擦音"}))
-              continue;
+            const StageType tt =
+                s < types.size() ? types[s] : StageType::Unknown;
+            if (!isFricativeStageType(tt)) continue;
             const double ownSmp = durs[s] * 16000;
             if (k == 0) {
               if (!affr) continue;
@@ -354,8 +340,8 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
       std::vector<size_t> preIdx, postIdx;
       {
         bool hasPlosive = false;
-        for (const std::string& t : types)
-          if (t.find("爆破清音") != std::string::npos) {
+        for (StageType t : types)
+          if (t == StageType::VoicelessPlosive) {
             hasPlosive = true;
             break;
           }
@@ -378,14 +364,15 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
           const bool nasal = c == 0x014B || c == 0x0272 || c == 0x006E ||
                              c == 0x006D || c == 0x2C71 || c == 0x0235 ||
                              c == 0x0273;
-          VOICED_BORROW = contiguous && ls.stageType == "普通声带音" && !nasal;
+          VOICED_BORROW =
+              contiguous && ls.stageType == StageType::VoicedCore && !nasal;
         }
         bool voicedOnly = !types.empty();
-        for (const std::string& t : types)
-          if (!containsAny(t, {"浊辅音"})) {
+        for (StageType t : types)
+          if (!isVoicedConsonantFamilyStageType(t)) {
             voicedOnly = false;
             break;
-          }  // /浊辅音|浊辅音过度到元音/：子串匹配
+          }
         for (size_t s = 0; s < geos.size(); s++) {
           if (PLOSIVE_ALL) {
             preIdx.push_back(s);
@@ -395,10 +382,8 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
             preIdx.push_back(s);
             continue;
           }
-          const std::string& tt = s < types.size() ? types[s] : std::string();
-          // PRE_RE（PLACE_PLOSIVE=true）：清摩擦音|英语bglr清擦音|破擦音|爆破清音
-          if (containsAny(tt,
-                          {"清摩擦音", "英语bglr清擦音", "破擦音", "爆破清音"}))
+          const StageType tt = s < types.size() ? types[s] : StageType::Unknown;
+          if (isClearOnsetStageType(tt))
             preIdx.push_back(s);
           else
             postIdx.push_back(s);
@@ -438,7 +423,7 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
         o.codaPrevIsCoreById.count(n.id) && o.codaPrevIsCoreById.at(n.id);
     bool codaSwallowed = false;
     {
-      std::vector<std::string> nextOnsetTypes;
+      std::vector<StageType> nextOnsetTypes;
       if (next) {
         if (auto tIt = o.onsetTypeById.find(next->id);
             tIt != o.onsetTypeById.end()) {
@@ -446,9 +431,8 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
         }
       }
       bool nextClear = false;
-      for (const std::string& t : nextOnsetTypes)
-        if (containsAny(t,
-                        {"爆破清音", "清摩擦音", "破擦音", "英语bglr清擦音"})) {
+      for (StageType t : nextOnsetTypes)
+        if (isClearOnsetStageType(t)) {
           nextClear = true;
           break;
         }
@@ -464,7 +448,7 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
       if (auto gIt = o.onsetSubGeos.find(next->id); gIt != o.onsetSubGeos.end())
         for (const auto& g : gIt->second)
           nGeos.push_back(g.has_value() ? *g : NAN_D);
-      std::vector<std::string> nTypes;
+      std::vector<StageType> nTypes;
       if (auto tIt = o.onsetTypeById.find(next->id);
           tIt != o.onsetTypeById.end())
         nTypes = tIt->second;
@@ -476,8 +460,8 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
       const double preAllShare =
           (nNoteGeo > 0) ? nextDur * (totalG / nNoteGeo) : nextOnsetNat;
       bool nHasPlosive = false;
-      for (const std::string& t : nTypes)
-        if (t.find("爆破清音") != std::string::npos) {
+      for (StageType t : nTypes)
+        if (t == StageType::VoicelessPlosive) {
           nHasPlosive = true;
           break;
         }
@@ -489,10 +473,9 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
         fricG = totalG;
       } else {
         for (size_t i = 0; i < nGeos.size(); i++) {
-          const std::string& tt = i < nTypes.size() ? nTypes[i] : std::string();
-          if (containsAny(tt,
-                          {"清摩擦音", "英语bglr清擦音", "破擦音", "爆破清音"}))
-            fricG += nGeos[i];
+          const StageType tt =
+              i < nTypes.size() ? nTypes[i] : StageType::Unknown;
+          if (isClearOnsetStageType(tt)) fricG += nGeos[i];
         }
       }
       if (totalG > 0) {
@@ -503,11 +486,9 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
               o.bakedById.count(next->id) && o.bakedById.at(next->id);
           double clearG = 0;
           for (size_t i = 0; i < nGeos.size(); i++) {
-            const std::string& tt =
-                i < nTypes.size() ? nTypes[i] : std::string();
-            if (containsAny(
-                    tt, {"爆破清音", "清摩擦音", "破擦音", "英语bglr清擦音"}))
-              clearG += nGeos[i];
+            const StageType tt =
+                i < nTypes.size() ? nTypes[i] : StageType::Unknown;
+            if (isClearOnsetStageType(tt)) clearG += nGeos[i];
           }
           const double preAllClear = (bakedNextR && clearG > 0)
                                          ? preAllShare * (clearG / totalG)
@@ -535,7 +516,8 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
           const bool nasal2 = c2 == 0x014B || c2 == 0x0272 || c2 == 0x006E ||
                               c2 == 0x006D || c2 == 0x2C71 || c2 == 0x0235 ||
                               c2 == 0x0273;
-          const bool vowelEnd = ls2.stageType == "普通声带音" && !nasal2;
+          const bool vowelEnd =
+              ls2.stageType == StageType::VoicedCore && !nasal2;
           if (!contiguous2 || !vowelEnd) reserveTail = 0;
           const double borrowLen =
               (nNoteGeo > 0) ? nextDur * (totalG / nNoteGeo) : 0;
@@ -671,7 +653,7 @@ std::vector<StageRecIn> toRecs(const std::vector<LayoutStageInput>& sts) {
     if (s.hasNote)
       r.note = s.note;  // JS r.note == null → 'null'/'undefined' 键（域收敛）
     r.stageType =
-        s.hasStageType ? s.stageType : std::optional<std::string>(std::nullopt);
+        s.hasStageType ? std::optional<StageType>(s.stageType) : std::nullopt;
     r.isFollowingTransition = s.isFollowingTransition;
     r.geo = s.geo;
     r.cfGeo = s.hasCfGeo ? s.cfGeo : std::optional<double>(std::nullopt);
@@ -709,7 +691,7 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
   }
 
   // onsetTypeById：onsetSubGeometries 同结构但 push stageType
-  std::map<std::string, std::vector<std::string>> onsetTypeById;
+  std::map<std::string, std::vector<StageType>> onsetTypeById;
   {
     std::map<std::string, bool> collecting;
     for (const auto& s : stageRecords) {
@@ -721,15 +703,14 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
                                  s.hasStageType &&
                                  isVoicedOnsetType(s.stageType);
       if (!leadingVoiced &&
-          stageSpanKind(s.hasStageType ? s.stageType
-                                       : std::optional<std::string>(
-                                             std::nullopt)) == "core") {
+          stageSpanKind(s.hasStageType ? std::optional<StageType>(s.stageType)
+                                       : std::nullopt) == "core") {
         collecting[s.note] = true;
         continue;
       }
       if (s.isFollowingTransition) continue;
       onsetTypeById[s.note].push_back(s.hasStageType ? s.stageType
-                                                     : std::string());
+                                                     : StageType::Unknown);
     }
   }
 
@@ -742,7 +723,7 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
         (s.hasPlacementStr && s.placementStr == "FollowingTransition"))
       continue;
     LastStageInfo info;
-    info.stageType = s.hasStageType ? s.stageType : std::string();
+    info.stageType = s.hasStageType ? s.stageType : StageType::Unknown;
     info.endKey =
         s.endKey.value_or("");  // JS 存 undefined；消费端 String(x||'')=''
     lastStageById[s.note] = std::move(info);
@@ -773,13 +754,12 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
         continue;
       perNote[s.note].push_back(&s);
     }
-    auto stType = [](const LayoutStageInput* s) -> std::string {
-      if (s->hasStageType) return s->stageType;
-      return s->hasSymbol ? s->symbol : std::string();
+    auto stType = [](const LayoutStageInput* s) -> StageType {
+      return s->hasStageType ? s->stageType : StageType::Unknown;
     };
     for (const auto& kv : perNote) {
       const LayoutStageInput* last = kv.second.back();
-      if (stType(last) != "浊辅音") {
+      if (stType(last) != StageType::VoicedConsonant) {
         codaPrevIsCoreById[kv.first] = false;
         continue;
       }
@@ -789,7 +769,7 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
         continue;
       }
       const LayoutStageInput* prev = kv.second[kv.second.size() - 2];
-      codaPrevIsCoreById[kv.first] = stType(prev) == "普通声带音";
+      codaPrevIsCoreById[kv.first] = stType(prev) == StageType::VoicedCore;
     }
   }
 
@@ -800,7 +780,7 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
     for (size_t k = 0; k < stageRecords.size(); k++) {
       const auto& s = stageRecords[k];
       if (!s.hasNote || s.isFollowingTransition) continue;
-      if (s.hasStageType && s.stageType == "普通声带音")
+      if (s.hasStageType && s.stageType == StageType::VoicedCore)
         lastCoreIdx[s.note] = k;
     }
     for (size_t k = 0; k < stageRecords.size(); k++) {
@@ -808,7 +788,7 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
       if (!s.hasNote || s.isFollowingTransition) continue;
       const auto it = lastCoreIdx.find(s.note);
       if (it == lastCoreIdx.end() || k <= it->second) continue;
-      if (s.hasStageType && s.stageType == "普通声带音") continue;
+      if (s.hasStageType && s.stageType == StageType::VoicedCore) continue;
       codaGeoById[s.note] += s.geo;
     }
   }
@@ -895,10 +875,10 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
       }
     }
     if (recIdx.size() != js.size()) {
-      warnings.push_back("note " + n.id + ": stage " +
-                         std::to_string(recIdx.size()) + " 条 vs 秒域 span " +
-                         std::to_string(js.size()) + " 条（回填前 " +
-                         std::to_string(paired) + " 条，其余由 layout 计算）");
+      warnings.push_back("note " + n.id + ": " + std::to_string(recIdx.size()) +
+                         " stages vs " + std::to_string(js.size()) +
+                         " time-domain spans (" + std::to_string(paired) +
+                         " paired; the rest are derived by layout)");
     }
   }
 

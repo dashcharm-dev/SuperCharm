@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     supercharm::engine::BakedSeg segment;
     segment.startKey = "a";
     segment.endKey = "a";
-    segment.stageType = "普通声带音";
+    segment.stageType = supercharm::engine::StageType::VoicedCore;
     segment.geo = 1000.0;
     segment.hasStartKey = true;
     segment.hasEndKey = true;

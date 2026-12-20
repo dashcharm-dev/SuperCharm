@@ -10,29 +10,6 @@ namespace {
 
 const double NAN_D = std::numeric_limits<double>::quiet_NaN();
 
-// SPAN_ONSET_TYPES（同 scoreplan.cpp isSpanOnsetType）
-bool isSpanOnsetTypeX(const std::string& t) {
-  return t == "爆破清音" || t == "英语bglr清擦音" || t == "清摩擦音" ||
-         t == "破擦音" || t == "清辅音后的浊辅音" || t == "爆破声带音" ||
-         t == "_9548" || t == "_9549";
-}
-
-// assemble 的 isClearLane：onset 集合去掉 清辅音后的浊辅音 / 爆破声带音
-bool isClearLaneType(const std::string& t) {
-  return isSpanOnsetTypeX(t) && t != "清辅音后的浊辅音" && t != "爆破声带音";
-}
-
-// CROSS_NOTE_TRANSITION_TYPES
-bool isCrossNoteTransitionType(const std::string& t) {
-  return t == "普通声带音" || t == "浊辅音" || t == "浊辅音过度到元音";
-}
-
-// CLEAR_TYPES（CODA_ZERO 借位判据）
-bool isClearType(const std::string& t) {
-  return t == "爆破清音" || t == "英语bglr清擦音" || t == "清摩擦音" ||
-         t == "破擦音" || t == "_9548" || t == "_9549";
-}
-
 // Number(x) || 0：NaN/0 → 0（Infinity 保留）
 double numOr0(double v) { return (std::isnan(v) || v == 0) ? 0.0 : v; }
 
@@ -43,9 +20,9 @@ std::optional<std::vector<ExpandStage>> expandNoteStagesFromBaked(
     const BakedMap& baked,
     const FtFlags& ftFlags) {
   // TYPE_MAP（默认两条；ALLSING_BAKED_TYPE_MAP 实验覆盖不进默认路径）
-  auto mapType = [](const std::string& t) -> std::string {
-    if (t == "_9824") return "浊辅音过度到元音";
-    if (t == "_9755") return "爆破声带音过度到元音";
+  auto mapType = [](StageType t) -> StageType {
+    if (t == StageType::Legacy9824) return StageType::VoicedConsonantToVowel;
+    if (t == StageType::Legacy9755) return StageType::VoicedPlosiveToVowel;
     return t;
   };
   std::vector<PerNoteIn> perNote;
@@ -122,7 +99,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
       bool nextBorrowsClear = false;
       if (next && next->note.putClearNotFalse) {
         for (const auto& s : next->stages)
-          if (isClearType(s.stageType)) {
+          if (isClearStageType(s.stageType)) {
             nextBorrowsClear = true;
             break;
           }
@@ -146,20 +123,19 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
         geoB = geoB != 0 ? geoB : 1;
         double borrowGeo = 0;
         for (const auto& s : next->stages)
-          if (isClearType(s.stageType)) borrowGeo += numOr0(s.geo);
-        // codaGeoOf：最后一个 普通声带音 之后的非 普通声带音 geo 和（无 core →
-        // 0）
+          if (isClearStageType(s.stageType)) borrowGeo += numOr0(s.geo);
+        // codaGeoOf：最后一个核心段之后的非核心段 geo 和（无 core → 0）
         bool hasCore = false;
         size_t lastCore = 0;
         for (size_t i = 0; i < pn.stages.size(); i++)
-          if (pn.stages[i].stageType == "普通声带音") {
+          if (pn.stages[i].stageType == StageType::VoicedCore) {
             hasCore = true;
             lastCore = i;
           }
         double codaGeo = 0;
         if (hasCore) {
           for (size_t i = lastCore + 1; i < pn.stages.size(); i++) {
-            if (pn.stages[i].stageType != "普通声带音") {
+            if (pn.stages[i].stageType != StageType::VoicedCore) {
               codaGeo += numOr0(pn.stages[i].geo);
             }
           }
@@ -170,7 +146,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
         if (ratio < BORROW_RATIO) continue;
       }
       ExpandStage& last = pn.stages.back();
-      if (last.stageType != "普通声带音") {
+      if (last.stageType != StageType::VoicedCore) {
         last.hasCodaStage = true;
       }
     }
@@ -189,7 +165,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
       ExpandStage o = s;
       o.i = static_cast<double>(out.size());
       o.note = pn.note.id;
-      o.isClearLane = isClearLaneType(o.stageType);
+      o.isClearLane = isClearLaneStageType(o.stageType);
       out.push_back(std::move(o));
     }
     const PerNoteIn* next =
@@ -224,12 +200,12 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
     out.back().continuesToRight = true;
     double ftCount = 0;
     for (const auto& s : pn.stages)
-      if (s.stageType == "过度声带音") ftCount += 1;
+      if (s.stageType == StageType::VoicedTransition) ftCount += 1;
     ExpandStage ft;
     ft.i = static_cast<double>(out.size());
     ft.note = pn.note.id;
     ft.key = lastEnd;
-    ft.stageType = "过度声带音";
+    ft.stageType = StageType::VoicedTransition;
     ft.geo = 200;       // EXPANDER_GEO.transition
     ft.transGeo = 100;  // (geo || 200) / 2
     ft.cfGeo = 0;

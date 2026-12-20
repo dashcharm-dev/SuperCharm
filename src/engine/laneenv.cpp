@@ -17,12 +17,8 @@ namespace {
 const double NAN_D = std::numeric_limits<double>::quiet_NaN();
 const double INF_D = std::numeric_limits<double>::infinity();
 
-// st.symbol != null ? st.symbol : st.stageType（undefined 两个都缺 →
-// ""，mapStageKind→0）
-std::string symOf(const SourcePlanStage& st) {
-  if (st.symbol.has_value()) return *st.symbol;
-  if (st.stageType.has_value()) return *st.stageType;
-  return std::string();
+StageType stageTypeOf(const SourcePlanStage& st) {
+  return st.stageType.value_or(StageType::Unknown);
 }
 
 // /^n(\d+)$/ → Number(digits)；不匹配 → NaN（JS 语义：nan !== x 恒真 ⇒
@@ -45,23 +41,16 @@ std::optional<Span> chainEdgeWindowChecked(double contFirst, double contEndEx) {
   return Span{*f, *e - 1.0, 0, 0, *e, 0};
 }
 
-// CF_FRIC = /清摩擦音|破擦音|英语bglr清擦音/ 作用于 String(stageType??'') +
-// String(symbol??'')
 bool cfFric(const SourcePlanStage& st) {
-  std::string s;
-  if (st.stageType.has_value()) s += *st.stageType;
-  if (st.symbol.has_value()) s += *st.symbol;
-  return s.find("清摩擦音") != std::string::npos ||
-         s.find("破擦音") != std::string::npos ||
-         s.find("英语bglr清擦音") != std::string::npos;
+  return st.stageType.has_value() && isFricativeStageType(*st.stageType);
 }
 
 inline bool isIntegerIn(double t, size_t len) {
   return t >= 0 && t < static_cast<double>(len) && t == std::floor(t);
 }
 
-bool containsTok(const std::vector<std::string>& v, const char* tok) {
-  for (const auto& x : v)
+bool containsTok(const std::vector<StageType>& v, StageType tok) {
+  for (StageType x : v)
     if (x == tok) return true;
   return false;
 }
@@ -164,7 +153,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
     // ---- 4) FT 左段 release（未使能过渡段 kind6；FT_OFF=16）----
     for (const auto& st : plans) {
       if (!st.hasOriginalStage || !st.voicedSamples) continue;
-      if (mapStageKind(symOf(st)) != 6 || st.ftFromSegment) continue;
+      if (mapStageKind(stageTypeOf(st)) != 6 || st.ftFromSegment) continue;
       if (!st.splitSample.has_value()) continue;
       if (!st.afterPlatform) continue;
       const double endEx = *st.splitSample - 16.0;
@@ -193,7 +182,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
     // ---- 6) kind6 平台右段填充 1.0（cross attack 之后）----
     for (const auto& st : plans) {
       if (!st.hasOriginalStage || !st.voicedSamples) continue;
-      if (mapStageKind(symOf(st)) != 6) continue;
+      if (mapStageKind(stageTypeOf(st)) != 6) continue;
       const LaneSpan& vs = *st.voicedSamples;
       const double first =
           st.splitSample.has_value() ? *st.splitSample : vs.first;
@@ -241,12 +230,11 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
       if (!st.hasOriginalStage || !st.voicedSamples) continue;
       double gain = 0;
       bool hit = false;
-      if (st.symbol.has_value() && st.key.has_value()) {
-        const std::string k = *st.symbol + ":" + *st.key;
-        if (k == "浊辅音:ռ") {
+      if (st.stageType == StageType::VoicedConsonant && st.key.has_value()) {
+        if (*st.key == "ռ") {
           gain = 0.7;
           hit = true;
-        } else if (k == "浊辅音:麼") {
+        } else if (*st.key == "麼") {
           gain = 1.03;
           hit = true;
         }
@@ -267,11 +255,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
       const double A2N = 0.71, P0 = 0.30, P1 = 0.75;
       for (const auto& st : plans) {
         if (!st.hasOriginalStage || !st.voicedSamples) continue;
-        const std::string sym =
-            st.symbol.has_value()
-                ? *st.symbol
-                : (st.stageType.has_value() ? *st.stageType : std::string());
-        if (sym != "浊辅音") continue;
+        if (stageTypeOf(st) != StageType::VoicedConsonant) continue;
         if (!(st.key.has_value() && (*st.key == "a" || *st.key == "ɑ")))
           continue;
         const double a = localSampleIndex(st.voicedSamples->first,
@@ -325,7 +309,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
     {
       struct OcEntry {
         double first = INF_D, last = -INF_D;
-        std::vector<std::string> syms;
+        std::vector<StageType> syms;
         double nucLen = 0;
       };
       std::vector<std::pair<std::string, OcEntry>> order;  // Map 插入序
@@ -348,10 +332,9 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
         e.first = std::fmin(e.first, s.first);
         const double end = s.voiceEnd();
         e.last = std::fmax(e.last, end);
-        if (st.symbol.has_value() && !st.symbol->empty())
-          e.syms.push_back(*st.symbol);
-        if (st.symbol.has_value() && *st.symbol == "普通声带音")
-          e.nucLen += end - s.first;
+        if (st.stageType.has_value() && *st.stageType != StageType::Unknown)
+          e.syms.push_back(*st.stageType);
+        if (st.stageType == StageType::VoicedCore) e.nucLen += end - s.first;
       }
       // JS Array.sort 稳定；keys 为 e.first 数值比较
       std::stable_sort(order.begin(),
@@ -372,7 +355,9 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
                    PREVNUC_MAX = 4000.0;
       for (const auto& st : plans) {
         if (!st.hasOriginalStage || !st.voicedSamples) continue;
-        if (!(st.symbol.has_value() && *st.symbol == "浊辅音")) continue;
+        if (!(st.stageType.has_value() &&
+              *st.stageType == StageType::VoicedConsonant))
+          continue;
         if (!(st.key.has_value() && (*st.key == "詸" || *st.key == "遤")))
           continue;
         if (!st.note.has_value()) continue;
@@ -381,8 +366,8 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
         if (!st.samples.has_value())
           return std::nullopt;  // JS TypeError（st.samples.first）
         if (st.samples->first >= prev->last) continue;  // 非借位
-        const bool isPlos = containsTok(prev->syms, "爆破声带音");
-        const bool isFric = containsTok(prev->syms, "清摩擦音");
+        const bool isPlos = containsTok(prev->syms, StageType::VoicedPlosive);
+        const bool isFric = containsTok(prev->syms, StageType::ClearFricative);
         if (isPlos && PREVNUC_MAX > 0 && prev->nucLen > PREVNUC_MAX) continue;
         const double segLen =
             st.voicedSamples->voiceEnd() - st.voicedSamples->first;

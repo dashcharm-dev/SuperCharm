@@ -21,14 +21,8 @@ bool placementIsFollowingTransition(const LayoutStageInput& s) {
   return s.hasPlacementStr && s.placementStr == "FollowingTransition";
 }
 bool isFtStage(const LayoutStageInput& s) {
-  return (s.hasStageType && s.stageType == "过度声带音") ||
+  return (s.hasStageType && s.stageType == StageType::VoicedTransition) ||
          placementIsFollowingTransition(s);
-}
-
-// plan stages[].symbol = src.stageType；symOfPlan(st) = st.symbol != null ?
-// st.symbol : st.stageType
-std::string symOfPlan(const PlanStageOut& st) {
-  return st.symbol.empty() ? std::string() : st.symbol;
 }
 
 // blendSlots（NS_INFLUENCE）：3 元组逐分量 lerp；null 继承
@@ -141,7 +135,7 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     st.srcPhonemeIndex = L.i;
     st.key = src.hasKey ? std::optional<std::string>(src.key) : std::nullopt;
     st.endKey = src.endKey;
-    st.symbol = src.stageType;
+    st.stageType = src.hasStageType ? src.stageType : StageType::Unknown;
     const bool isFt = isFtStage(src);
     // startSlots/endSlots（默认 slotsFor）
     auto startKeyStr = src.startKey.has_value() ? *src.startKey : std::string();
@@ -285,9 +279,9 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
       }
     }
     for (auto& st : stages) {
-      const std::string sym = st.symbol;
-      if (!(sym.find("清摩擦音") != std::string::npos ||
-            sym.find("英语bglr清擦音") != std::string::npos))
+      const StageType sym = st.stageType;
+      if (!(sym == StageType::ClearFricative ||
+            sym == StageType::EnglishBglrClearFricative))
         continue;
       auto sfIt = stageFirstOf.find(st.note);
       if (sfIt == stageFirstOf.end() || st.samples.first != sfIt->second)
@@ -356,7 +350,7 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     for (size_t k = 0; k < stages.size(); k++) {
       PlanStageOut& st = stages[k];
       if (st.ftFromSegment || !st.hasSplitSample || !st.afterPlatform) continue;
-      if (mapStageKind(symOfPlan(st)) != 6) continue;
+      if (mapStageKind(st.stageType) != 6) continue;
       const LayoutStageInput& src = opts.stages[k];
       const double rel =
           (src.releaseSeconds.has_value() && std::isfinite(*src.releaseSeconds))
@@ -377,7 +371,7 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     }
     for (auto& st : stages) {
       if (!st.hasSplitSample) continue;
-      if (mapStageKind(symOfPlan(st)) != 6) continue;
+      if (mapStageKind(st.stageType) != 6) continue;
       const int64_t idx = noteOrderIndexOf(st.note);
       const std::string nxt =
           (idx >= 0 && static_cast<size_t>(idx + 1) < noteOrder.size())
@@ -465,7 +459,7 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     base.hasVoicedSource =
         L.hasVoicedSamples;  // voicedSource = L.voicedSamples
     base.hasOriginalStage = true;
-    base.stageType = src.stageType;
+    base.stageType = src.hasStageType ? src.stageType : StageType::Unknown;
     base.geometryDuration = std::trunc(src.geo);
     base.continuesFromLeft = src.continuesFromLeft;
     base.continuesToRight = src.continuesToRight;

@@ -78,6 +78,13 @@
 - `SuperCharm.exe` now accepts UTAU/OpenUtau positional resampler arguments
   directly (no `--resampler` switch), matching OpenUtau's `ExeResampler`
   invocation; integration tests cover the bare invocation layout.
+- Backend request properties and stage types are now English-only:
+  timbre curves use `amplitude`, `amplitude_speed`, `amplitude_random`,
+  `frequency`, `frequency_speed`, `frequency_random` (with `min_value`,
+  `max_value`, `points`, `harmonic`, `value`); baked stage `type` values map
+  to `StageType` enum identifiers such as `voiced_core`, `voiced_transition`,
+  and `voiced_consonant`. Unknown stage type strings are rejected with a clear
+  field error. Updated README/testing fixtures and `docs/standard-request.md`.
 - Build outputs now place executables and runtime libraries together in
   `build/bin`, making the runnable directory easy to copy.
 - Added `dsc_projects_full_render_test` (`full-render` label), which renders

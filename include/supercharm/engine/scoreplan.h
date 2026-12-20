@@ -24,15 +24,15 @@ namespace supercharm::engine {
 struct StageRecIn {  // buildScorePlan/onset 族消费的子集
   std::string
       note;  // 键（域收敛：恒字符串；JS r.note undefined 时键为 'undefined'）
-  std::optional<std::string> stageType;
+  std::optional<StageType> stageType;
   bool isFollowingTransition = false;
   std::optional<double> geo;
   std::optional<double> cfGeo;
 };
 
-bool isVoicedOnsetType(const std::optional<std::string>& stageType);
-std::string stageSpanKind(const std::optional<std::string>&
-                              stageType);  // "transition"|"onset"|"core"
+bool isVoicedOnsetType(const std::optional<StageType>& stageType);
+std::string stageSpanKind(
+    const std::optional<StageType>& stageType);  // "transition"|"onset"|"core"
 
 // {note: [geo...]}（VOICED_ONSET_SPAN=true：音符首段为浊辅音时也收作 onset
 // 成员）
@@ -60,11 +60,11 @@ struct ExpanderOpts {
 };
 
 std::optional<double> expanderStageGeometry(const std::string& ipa,
-                                            const std::string& stageType,
+                                            StageType stageType,
                                             const ExpanderOpts& opts);
 // 爆破清音/清摩擦音 之外 → null
 std::optional<double> expanderClearGeometry(const std::string& ipa,
-                                            const std::string& stageType,
+                                            StageType stageType,
                                             double geometry,
                                             const std::string& vowelIpa,
                                             const ExpanderOpts& opts);
@@ -101,7 +101,8 @@ struct NoteIn {
 };
 
 struct LastStageInfo {
-  std::string stageType, endKey;
+  StageType stageType = StageType::Unknown;
+  std::string endKey;
 };
 
 struct BuildPhonemeOpts {
@@ -114,7 +115,7 @@ struct BuildPhonemeOpts {
   // mainVoicedGeometry：空 → 2*CORE
   std::function<double(const std::string& noteId)> mainVoicedGeometry;
   std::map<std::string, double> noteGeoById;
-  std::map<std::string, std::vector<std::string>> onsetTypeById;
+  std::map<std::string, std::vector<StageType>> onsetTypeById;
   std::map<std::string, bool> bakedById;
   std::map<std::string, double> codaGeoById;
   std::map<std::string, LastStageInfo> lastStageById;

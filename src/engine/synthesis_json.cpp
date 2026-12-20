@@ -324,12 +324,19 @@ bool read_baked_segment(const Jv& value,
                 "field \"" + path + "\": expected an object, got " +
                     type_name(value.t) + " (" + describe_value(value) + ")");
   }
+  std::string stage_type_name;
   if (!read_required_string(
           value, "start_key", path, segment.startKey, error) ||
       !read_required_string(value, "end_key", path, segment.endKey, error) ||
-      !read_required_string(value, "type", path, segment.stageType, error) ||
+      !read_required_string(value, "type", path, stage_type_name, error) ||
       !read_required_number(value, "duration", path, segment.geo, error)) {
     return false;
+  }
+  segment.stageType = stageTypeFromString(stage_type_name);
+  if (segment.stageType == StageType::Unknown) {
+    return fail(error,
+                "field \"" + path + ".type\": unsupported stage type \"" +
+                    stage_type_name + "\"");
   }
   segment.hasStartKey = true;
   segment.hasEndKey = true;

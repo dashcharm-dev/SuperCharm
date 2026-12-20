@@ -50,9 +50,7 @@ struct LayoutStageInput {
   bool hasNote = false;
   std::string note;
   bool hasStageType = false;
-  std::string stageType;
-  bool hasSymbol = false;
-  std::string symbol;
+  StageType stageType = StageType::Unknown;
   bool hasKey = false;
   std::string key;
   double geo = 0;  // 真实域 >0（unit=(contEnd-contFirst)/geo 要有限）
@@ -116,8 +114,7 @@ struct LayoutOutItem {
   EnvSpec voicedEnvelope;
   bool hasCfEnvelope = false;
   EnvSpec cfEnvelope;
-  std::string
-      stageType;  // 空 = null（JS undefined 键值 → compare 与 null 等价）
+  StageType stageType = StageType::Unknown;
   bool hasVoicedLane = false;
   double voicedLaneFirst = 0, voicedLaneEndEx = 0;
   bool hasCfLane = false;

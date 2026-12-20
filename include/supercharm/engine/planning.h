@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "supercharm/engine/stage_type.h"
+
 namespace supercharm::engine {
 
 // ---------- §1.5 DurationAllocator.Allocate ----------
@@ -81,10 +83,6 @@ std::optional<Span> scaleExtent(const Span& anchor,
 // ---------- §1.6 起音/收音份额 ----------
 double attackFraction(double kind);  // kind∈[1,3]→0.2；[4,5]→0.1；否则 0
 double releaseFraction(double kind);  // kind∈[1,4]→0.2；否则 0
-
-// ---------- MapStageKind（C# string-switch 反射表）----------
-// 普通声带音=1/浊辅音=2/清辅音后的浊辅音=3/爆破声带音=4/英语bglr爆破音=5/过度声带音=_9547=6/其余=0
-int mapStageKind(const std::string& stageType);
 
 // ---------- §1.6b 声道长度缩放 ----------
 double mapHeightToFrequency(

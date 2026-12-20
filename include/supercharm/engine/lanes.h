@@ -13,12 +13,13 @@
 #include <vector>
 
 #include "supercharm/engine/planning.h"
+#include "supercharm/engine/stage_type.h"
 
 namespace supercharm::engine {
 
 // ---------- sourceLanes 的 stage 输入 ----------
 struct LaneStage {
-  std::string stageType;  // '浊辅音前声带音' 等类型名
+  StageType stageType = StageType::Unknown;
   double geo = 0;
   bool hasCfGeo = false;
   double cfGeo = 0;
@@ -53,7 +54,7 @@ constexpr int ENVELOPE_LANE_VOICED = 1;
 constexpr int ENVELOPE_LANE_CLEAR = 2;
 
 struct RulePlanItem {  // resolveOriginalEnvelopeRule 只消费这三个字段
-  std::string stageType;
+  StageType stageType = StageType::Unknown;
   double geo = 0;
   bool hasCfGeo = false;
   double cfGeo = 0;
@@ -74,8 +75,7 @@ struct EnvSpec {
 };
 
 struct StagePlanItem {
-  std::string symbol;  // 可空（"" = 无）；tt = symbol || stageType
-  std::string stageType;
+  StageType stageType = StageType::Unknown;
   std::string note;
   double geo = 0;
   bool hasCfGeo = false;

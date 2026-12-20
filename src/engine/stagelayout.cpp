@@ -50,11 +50,9 @@ double contribution(const LayoutStageInput& s, int mode) {
   return std::trunc(s.geo);
 }
 
-// String(s.stageType || s.symbol || '')
-std::string typeOrSymbol(const LayoutStageInput& s) {
-  if (s.hasStageType && !s.stageType.empty()) return s.stageType;
-  if (s.hasSymbol && !s.symbol.empty()) return s.symbol;
-  return std::string();
+StageType typeOrSymbol(const LayoutStageInput& s) {
+  if (s.hasStageType) return s.stageType;
+  return StageType::Unknown;
 }
 
 struct StState {
@@ -264,8 +262,9 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
           break;
         }
         const bool ok = s.baked && prevNonFt && prevNonFt->hasStageType &&
-                        prevNonFt->stageType == "普通声带音" &&
-                        s.hasStageType && s.stageType == "浊辅音";
+                        prevNonFt->stageType == StageType::VoicedCore &&
+                        s.hasStageType &&
+                        s.stageType == StageType::VoicedConsonant;
         if (ok) {
           zeroCodas.push_back(si);
           continue;
@@ -321,11 +320,7 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     // POOL_AFTER_CF（默认开）：行首摩擦类栅栏
     double poolFirst = srcFirst;
     if (!(parts.size() && parts[0].mode == 0)) {
-      auto fricBarrier = [](const std::string& t) {
-        return t.find("清摩擦音") != std::string::npos ||
-               t.find("破擦音") != std::string::npos ||
-               t.find("英语bglr清擦音") != std::string::npos;
-      };
+      auto fricBarrier = [](StageType t) { return isFricativeStageType(t); };
       for (size_t si : pool) {
         const LayoutStageInput& s = stages[si];
         if (isFtPlacement(s)) continue;
@@ -445,7 +440,7 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     }
     const bool hasNoteFirst = nn && std::isfinite(nn->first);
     LaneStage ls;
-    ls.stageType = s.hasStageType ? s.stageType : std::string();
+    ls.stageType = s.hasStageType ? s.stageType : StageType::Unknown;
     ls.geo = s.geo;
     ls.hasCfGeo = s.hasCfGeo;
     ls.cfGeo = s.cfGeo;
@@ -460,8 +455,7 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     StagePlanItem p;
     p.i = s.i;
     if (s.hasKey) p.key = s.key;
-    p.symbol = s.hasSymbol ? s.symbol : std::string();
-    p.stageType = s.hasStageType ? s.stageType : std::string();
+    p.stageType = s.hasStageType ? s.stageType : StageType::Unknown;
     p.note = s.hasNote ? s.note : std::string();
     p.geo = s.geo;
     p.hasCfGeo = s.hasCfGeo;

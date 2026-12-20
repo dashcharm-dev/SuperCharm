@@ -49,9 +49,9 @@ struct TimbreCurves {
   std::array<double, kTimbreCurveLength> frequency_random_shape{};
 };
 
-// Parses a timbre parameter object using the original six curve fields:
-// 振幅变化, 振幅变化速度, 振幅变化随机分布, 频率变化, 频率变化速度,
-// 频率变化随机分布. This is engine data, not a .dsc project file.
+// Parses a timbre parameter object using the six engine curve fields:
+// amplitude, amplitude_speed, amplitude_random, frequency, frequency_speed,
+// frequency_random. This is engine data, not a .dsc project file.
 std::optional<TimbreCurves> parse_timbre_curves_json(
     const Jv& object, std::string* error = nullptr);
 

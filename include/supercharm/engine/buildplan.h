@@ -53,7 +53,7 @@ struct PlanStageOut {
   double i = 0;
   std::optional<std::string> key;  // JS key: src.key（可 undefined）
   std::optional<std::string> endKey;
-  std::string symbol;  // src.stageType
+  StageType stageType = StageType::Unknown;
   double sidx = 0;
   bool useEnd = false;
   double stageFirst = 0, stageEndEx = 0;  // stage: [L.first, L.endEx]

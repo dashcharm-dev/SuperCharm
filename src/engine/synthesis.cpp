@@ -89,8 +89,7 @@ SourcePlanStage source_stage_of(const PlanStageOut& stage) {
     out.cfSamples = lane_span_of(*stage.cfSamples);
   }
   out.samples = lane_span_of(stage.samples);
-  out.symbol = stage.symbol;
-  out.stageType = stage.symbol;
+  out.stageType = stage.stageType;
   out.key = stage.key;
   out.endKey = stage.endKey;
   if (!stage.note.empty()) {
@@ -193,7 +192,7 @@ std::optional<std::vector<double>> render_voice(
   for (const auto& stage : stage_records) {
     plan_options.stageRecords.push_back(stage_to_layout(stage));
     if (!request.baked_stages.empty() && !stage.note.empty() &&
-        stage.stageType == "普通声带音") {
+        stage.stageType == StageType::VoicedCore) {
       plan_options.nucleusOverride[stage.note] += 1.0;
     }
   }
@@ -573,7 +572,7 @@ std::optional<SynthesisResult> synthesize(
   std::vector<ExpandStage>& stage_records = *stage_records_opt;
 
   for (auto& stage : stage_records) {
-    if (stage.stageType != "过度声带音" ||
+    if (stage.stageType != StageType::VoicedTransition ||
         stage.placement != "FollowingTransition") {
       continue;
     }
@@ -604,7 +603,7 @@ std::optional<SynthesisResult> synthesize(
     for (auto& stage : stage_records) {
       auto it = request.core_continuations.find(stage.note);
       if (it == request.core_continuations.end() ||
-          stage.stageType != "普通声带音" ||
+          stage.stageType != StageType::VoicedCore ||
           notes_with_inserted_ft.count(stage.note) != 0 || stage.kind == 1) {
         continue;
       }

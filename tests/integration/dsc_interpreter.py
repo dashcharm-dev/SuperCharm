@@ -52,6 +52,108 @@ IPA_EXTRA_SYMBOLS = [
     "ռ",
 ]
 
+STAGE_TYPE_NAMES = {
+    "普通声带音": "voiced_core",
+    "过度声带音": "voiced_transition",
+    "浊辅音": "voiced_consonant",
+    "清辅音后的浊辅音": "voiced_consonant_after_voiceless",
+    "爆破声带音": "voiced_plosive",
+    "英语bglr爆破音": "english_bglr_plosive",
+    "浊辅音过度到元音": "voiced_consonant_to_vowel",
+    "爆破声带音过度到元音": "voiced_plosive_to_vowel",
+    "英语bglr爆破声带音过度到元音": "english_bglr_voiced_plosive_to_vowel",
+    "英语bglr过度音": "english_bglr_transition",
+    "浊辅音前声带音": "pre_voiced_voiced_consonant",
+    "爆破清音": "voiceless_plosive",
+    "英语bglr清擦音": "english_bglr_clear_fricative",
+    "清摩擦音": "clear_fricative",
+    "破擦音": "affricate",
+    "过度到附属独立浊辅音_然后过度": (
+        "transition_to_attached_voiced_consonant_then_transition"
+    ),
+    "过度到附属独立浊辅音_后跟两个浊辅音_然后过度": (
+        "transition_to_attached_voiced_consonant_then_two_consonants_then_transition"
+    ),
+    "附属独立浊辅音_然后过度": ("attached_voiced_consonant_then_transition"),
+    "附属独立浊辅音_后跟浊辅音1_然后过度": (
+        "attached_voiced_consonant_then_voiced_consonant_1_then_transition"
+    ),
+    "_9546": "legacy_9546",
+    "_9547": "legacy_9547",
+    "_9548": "legacy_9548",
+    "_9549": "legacy_9549",
+    "_9631": "legacy_9631",
+    "_9632": "legacy_9632",
+    "_9633": "legacy_9633",
+    "_9634": "legacy_9634",
+    "_9643": "legacy_9643",
+    "_9644": "legacy_9644",
+    "_9645": "legacy_9645",
+    "_9647": "legacy_9647",
+    "_9649": "legacy_9649",
+    "_6378": "legacy_6378",
+    "_9818": "legacy_9818",
+    "_9824": "legacy_9824",
+    "_9755": "legacy_9755",
+}
+
+
+def _stage_type_name(value: str) -> str:
+    return STAGE_TYPE_NAMES.get(value, value)
+
+
+def _convert_timbre_curves(raw: dict[str, Any]) -> dict[str, Any]:
+    def value_curve(source: Any) -> dict[str, Any]:
+        curve = source if isinstance(source, dict) else {}
+        points: list[dict[str, Any]] = []
+        raw_points = curve.get("控制点数组")
+        if isinstance(raw_points, list):
+            for point in raw_points:
+                if not isinstance(point, dict):
+                    continue
+                points.append(
+                    {
+                        "harmonic": _number(point.get("m倍频")),
+                        "value": _number(point.get("m值")),
+                    }
+                )
+        return {
+            "min_value": _number(curve.get("最小值")),
+            "max_value": _number(curve.get("最大值")),
+            "points": points,
+        }
+
+    def frequency_curve(source: Any) -> dict[str, Any]:
+        curve = source if isinstance(source, dict) else {}
+        points: list[dict[str, Any]] = []
+        raw_points = curve.get("控制点数组")
+        if isinstance(raw_points, list):
+            for point in raw_points:
+                if not isinstance(point, dict):
+                    continue
+                points.append(
+                    {
+                        "harmonic": _number(point.get("m倍频")),
+                        "min_value": _number(point.get("m最小值")),
+                        "max_value": _number(point.get("m最大值")),
+                    }
+                )
+        return {
+            "min_value": _number(curve.get("最小值")),
+            "max_value": _number(curve.get("最大值")),
+            "points": points,
+        }
+
+    return {
+        "amplitude": value_curve(raw.get("振幅变化")),
+        "amplitude_speed": value_curve(raw.get("振幅变化速度")),
+        "amplitude_random": value_curve(raw.get("振幅变化随机分布")),
+        "frequency": frequency_curve(raw.get("频率变化")),
+        "frequency_speed": value_curve(raw.get("频率变化速度")),
+        "frequency_random": value_curve(raw.get("频率变化随机分布")),
+    }
+
+
 _FRONTEND_DATA: dict[str, Any] | None = None
 
 
@@ -366,7 +468,7 @@ def _baked_segment(segment: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {
         "start_key": str(segment.get("开始音标") or ""),
         "end_key": str(segment.get("结束音标") or ""),
-        "type": str(segment.get("类型") or ""),
+        "type": _stage_type_name(str(segment.get("类型") or "")),
         "duration": _number(segment.get("持续时间")),
         "continues": _truthy(segment.get("继续")),
         "to_continue": _truthy(segment.get("待续")),
@@ -555,37 +657,37 @@ def _row_techniques(
 
 def _fallback_timbre() -> tuple[dict[str, Any], dict[str, Any]]:
     curve = {
-        "最小值": 0,
-        "最大值": 1,
-        "控制点数组": [{"m倍频": 1, "m值": 0.5}],
+        "min_value": 0,
+        "max_value": 1,
+        "points": [{"harmonic": 1, "value": 0.5}],
     }
     frequency = {
-        "最小值": -0.15,
-        "最大值": 0.15,
-        "控制点数组": [{"m倍频": 1, "m最小值": -0.01, "m最大值": 0.01}],
+        "min_value": -0.15,
+        "max_value": 0.15,
+        "points": [{"harmonic": 1, "min_value": -0.01, "max_value": 0.01}],
     }
     timbre = {
-        "振幅变化": curve,
-        "振幅变化速度": {
-            "最小值": 0,
-            "最大值": 10,
-            "控制点数组": [{"m倍频": 1, "m值": 0.2}],
+        "amplitude": curve,
+        "amplitude_speed": {
+            "min_value": 0,
+            "max_value": 10,
+            "points": [{"harmonic": 1, "value": 0.2}],
         },
-        "振幅变化随机分布": {
-            "最小值": -1,
-            "最大值": 1,
-            "控制点数组": [{"m倍频": 1, "m值": 0.5}],
+        "amplitude_random": {
+            "min_value": -1,
+            "max_value": 1,
+            "points": [{"harmonic": 1, "value": 0.5}],
         },
-        "频率变化": frequency,
-        "频率变化速度": {
-            "最小值": 0,
-            "最大值": 10,
-            "控制点数组": [{"m倍频": 1, "m值": 0.2}],
+        "frequency": frequency,
+        "frequency_speed": {
+            "min_value": 0,
+            "max_value": 10,
+            "points": [{"harmonic": 1, "value": 0.2}],
         },
-        "频率变化随机分布": {
-            "最小值": -1,
-            "最大值": 1,
-            "控制点数组": [{"m倍频": 1, "m值": 0.5}],
+        "frequency_random": {
+            "min_value": -1,
+            "max_value": 1,
+            "points": [{"harmonic": 1, "value": 0.5}],
         },
     }
     voice = {
@@ -664,8 +766,8 @@ def interpret_project(
             signature = FALLBACK_TIMBRE_KEY
             tone_name = ""
         else:
-            timbre = tone.get("音色")
-            if not isinstance(timbre, dict):
+            raw_timbre = tone.get("音色")
+            if not isinstance(raw_timbre, dict):
                 warnings.append(
                     f"row {info['index']}: tone {tone.get('名称')!r} has no 音色 curves, using fallback"
                 )
@@ -673,6 +775,7 @@ def interpret_project(
                 signature = FALLBACK_TIMBRE_KEY
                 tone_name = str(tone.get("名称") or "")
             else:
+                timbre = _convert_timbre_curves(raw_timbre)
                 voice = _voice_params(tone)
                 signature = _tone_signature(tone)
                 tone_name = str(tone.get("名称") or "")

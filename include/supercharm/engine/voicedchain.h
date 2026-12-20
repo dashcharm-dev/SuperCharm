@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "supercharm/engine/stage_type.h"
+
 namespace supercharm::engine {
 
 struct ChainSamples {
@@ -30,8 +32,8 @@ struct ChainStageInput {
   ChainSamples samples;
   bool hasVoicedSource = false;
   bool hasOriginalStage = false;
-  std::string stageType;        // originalStage.stageType
-  double geometryDuration = 0;  // originalStage.geometryDuration
+  StageType stageType = StageType::Unknown;  // originalStage.stageType
+  double geometryDuration = 0;               // originalStage.geometryDuration
   bool continuesFromLeft = false, continuesToRight = false;
   bool ftFromSegment = false, ftStandalone = false;
   std::optional<std::string>
@@ -62,7 +64,7 @@ struct VoicedChainOut {
   ChainEdgeOut release;
 };
 
-bool isVoicedChainKind(const std::string& stageType);
+bool isVoicedChainKind(StageType stageType);
 
 // JS throw → std::nullopt
 std::optional<std::vector<VoicedChainOut>> compileVoicedChains(

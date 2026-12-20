@@ -42,9 +42,9 @@ void applyDefaultSlotOverride(PlanSlots& slots) {
 
 PlanSlots trimConsonantSlots(const PlanSlots& slots,
                              double morph,
-                             const std::string& symbol) {
+                             StageType stageType) {
   int keep_mode = -1;
-  if (symbol == "浊辅音过度到元音") {
+  if (stageType == StageType::VoicedConsonantToVowel) {
     keep_mode = morph < 0.3 ? 0 : (morph < 0.7 ? 1 : 2);
   }
   PlanSlots out = slots;
@@ -111,9 +111,10 @@ bool nasalKeyStart(const std::string& value) {
   }
 }
 
-bool isConsonantSymbol(const std::string& symbol,
+bool isConsonantSymbol(StageType stageType,
                        const std::optional<std::string>& key) {
-  return (symbol == "浊辅音" || symbol == "浊辅音过度到元音") &&
+  return (stageType == StageType::VoicedConsonant ||
+          stageType == StageType::VoicedConsonantToVowel) &&
          key.has_value() && *key == "骊";
 }
 
@@ -290,15 +291,15 @@ std::optional<RenderOut> render(
 
   for (PlanStageOut& stage : stages) {
     const MorphCtl ctl = ctl_of(stage);
-    if (stage.symbol == "浊辅音" && stage.key.has_value() &&
-        *stage.key == "麼") {
+    if (stage.stageType == StageType::VoicedConsonant &&
+        stage.key.has_value() && *stage.key == "麼") {
       applyDefaultSlotOverride(stage.startSlots);
       applyDefaultSlotOverride(stage.endSlots);
     }
 
     const double stage_start = stage.stageFirst;
     const double stage_end = stage.stageEndEx;
-    const bool consonant_mode = isConsonantSymbol(stage.symbol, stage.key);
+    const bool consonant_mode = isConsonantSymbol(stage.stageType, stage.key);
 
     std::optional<bool> high_f0;
     if (consonant_mode && stage.startSlots.size() > 1 &&
@@ -307,8 +308,10 @@ std::optional<RenderOut> render(
           stage.uFirst > 0 ? static_cast<size_t>(stage.uFirst) : 0;
       high_f0 = f0_at(t_index) > (*stage.startSlots[1])[1] * stage.tractScale;
     }
-    const bool do_lh = consonant_mode &&
-                       (high_f0.has_value() ? stage.symbol == "浊辅音" : false);
+    const bool do_lh =
+        consonant_mode &&
+        (high_f0.has_value() ? stage.stageType == StageType::VoicedConsonant
+                             : false);
     const bool do_f1 = consonant_mode && high_f0.has_value() && !*high_f0;
 
     VocalControls stage_controls = plan.controls;
@@ -317,7 +320,7 @@ std::optional<RenderOut> render(
     }
 
     const bool use_note_end =
-        stage.symbol == "普通声带音" && stage.hasNoteEndEx &&
+        stage.stageType == StageType::VoicedCore && stage.hasNoteEndEx &&
         !(stage.endKey.has_value() && !nasalKeyStart(*stage.endKey));
     const double morph_start = stage_start;
     const double morph_end = use_note_end ? stage.noteEndEx : stage_end;
@@ -335,17 +338,18 @@ std::optional<RenderOut> render(
         PlanSlots end_slots = stage.endSlots;
         PlanSlots left_slots = stage.leftSlots;
         if (do_f1 && consonant_mode) {
-          start_slots = trimConsonantSlots(start_slots, morph, stage.symbol);
-          end_slots = trimConsonantSlots(end_slots, morph, stage.symbol);
+          start_slots = trimConsonantSlots(start_slots, morph, stage.stageType);
+          end_slots = trimConsonantSlots(end_slots, morph, stage.stageType);
           if (stage.hasLeftSlots) {
-            left_slots = trimConsonantSlots(left_slots, morph, stage.symbol);
+            left_slots = trimConsonantSlots(left_slots, morph, stage.stageType);
           }
         }
         const double band_f0 = f0_at(t_index);
         const double tract = stage.tractScale;
         const bool double_row =
             stage.key.has_value() && *stage.key == "骊" &&
-            (stage.symbol == "浊辅音" || stage.symbol == "浊辅音过度到元音") &&
+            (stage.stageType == StageType::VoicedConsonant ||
+             stage.stageType == StageType::VoicedConsonantToVowel) &&
             high_f0.has_value() && *high_f0;
         const double row_mult = double_row ? 2.0 : 1.0;
         const double fade_raw = (stage.stageEndEx - t) / kLowHarmonicTail;

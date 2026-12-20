@@ -56,7 +56,7 @@ TEST(VocalTimbreCurvesTest, RejectsMalformedDefinition) {
   const auto missing =
       supercharm::engine::parse_timbre_curves_text("{}", &error);
   EXPECT_FALSE(missing.has_value());
-  EXPECT_NE(error.find("振幅变化"), std::string::npos) << error;
+  EXPECT_NE(error.find("amplitude"), std::string::npos) << error;
 }
 
 TEST(VocalTimbreGeneratorTest, SelectedBandsMatchOriginSamples) {
@@ -125,7 +125,7 @@ TEST(VocalTimbreRequestTest, RejectsMalformedTimbreWithFriendlyError) {
       supercharm::engine::parse_synthesis_request_json(payload, &error);
   EXPECT_FALSE(request.has_value());
   EXPECT_NE(error.find("timbre"), std::string::npos) << error;
-  EXPECT_NE(error.find("振幅变化"), std::string::npos) << error;
+  EXPECT_NE(error.find("amplitude"), std::string::npos) << error;
 }
 
 TEST(VocalTimbreGeneratorTest, RejectsOutOfRangeBand) {

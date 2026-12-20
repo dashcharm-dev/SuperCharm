@@ -76,7 +76,7 @@ supercharm::engine::BakedNote make_baked_note() {
   supercharm::engine::BakedSeg segment;
   segment.startKey = "a";
   segment.endKey = "a";
-  segment.stageType = "普通声带音";
+  segment.stageType = supercharm::engine::StageType::VoicedCore;
   segment.geo = 1000.0;
   segment.hasStartKey = true;
   segment.hasEndKey = true;
@@ -150,6 +150,52 @@ TEST(SynthesisRequestParsingTest, RejectsUnknownPhonemeRole) {
       supercharm::engine::parse_synthesis_request_json(json, &error);
   EXPECT_FALSE(request.has_value());
   EXPECT_NE(error.find("expected \"O\", \"N\", or \"C\""), std::string::npos)
+      << error;
+}
+
+TEST(SynthesisRequestParsingTest, ParsesEnglishBakedStageTypes) {
+  const std::string json = R"json({
+    "format": "supercharm-synthesis-request-v1",
+    "notes": [
+      {"id": "n0", "lyric": "啊", "start_seconds": 0.0, "end_seconds": 0.5}
+    ],
+    "baked_stages": {
+      "n0": {
+        "core": [
+          {"start_key": "a", "end_key": "a", "type": "voiced_core", "duration": 1000}
+        ]
+      }
+    }
+  })json";
+  std::string error;
+  const auto request =
+      supercharm::engine::parse_synthesis_request_json(json, &error);
+  ASSERT_TRUE(request.has_value()) << error;
+  ASSERT_EQ(request->baked_stages.at("n0").core.size(), 1u);
+  EXPECT_EQ(request->baked_stages.at("n0").core[0].stageType,
+            supercharm::engine::StageType::VoicedCore);
+}
+
+TEST(SynthesisRequestParsingTest, RejectsUnknownBakedStageType) {
+  const std::string json = R"json({
+    "format": "supercharm-synthesis-request-v1",
+    "notes": [
+      {"id": "n0", "lyric": "啊", "start_seconds": 0.0, "end_seconds": 0.5}
+    ],
+    "baked_stages": {
+      "n0": {
+        "core": [
+          {"start_key": "a", "end_key": "a", "type": "not_a_stage", "duration": 1000}
+        ]
+      }
+    }
+  })json";
+  std::string error;
+  const auto request =
+      supercharm::engine::parse_synthesis_request_json(json, &error);
+  EXPECT_FALSE(request.has_value());
+  EXPECT_NE(error.find("unsupported stage type \"not_a_stage\""),
+            std::string::npos)
       << error;
 }
 

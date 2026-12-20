@@ -22,6 +22,7 @@
 #include "supercharm/engine/lanes.h"     // EnvSpec / EnvAnchor
 #include "supercharm/engine/planning.h"  // Span
 #include "supercharm/engine/raster.h"  // EdgeShape / FillFallbackSourceLaneEnvelopes
+#include "supercharm/engine/stage_type.h"
 
 namespace supercharm::engine {
 
@@ -45,8 +46,7 @@ struct SourcePlanStage {
   std::optional<LaneSpan> cfSamples;
   std::optional<LaneSpan>
       samples;  // st.samples（ONSET byNote / 第二遍比较；缺失时按 JS 语义抛）
-  std::optional<std::string> symbol;  // null/undefined → nullopt
-  std::optional<std::string> stageType;
+  std::optional<StageType> stageType;
   std::optional<std::string> key;
   std::optional<std::string> endKey;
   std::optional<std::string> note;

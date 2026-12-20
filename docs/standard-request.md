@@ -66,35 +66,35 @@ produced by any frontend or tool.
     "filter_follows_frequency": false
   },
   "timbre": {
-    "振幅变化": {
-      "最小值": 0,
-      "最大值": 1,
-      "控制点数组": [{ "m倍频": 1, "m值": 0 }]
+    "amplitude": {
+      "min_value": 0,
+      "max_value": 1,
+      "points": [{ "harmonic": 1, "value": 0 }]
     },
-    "振幅变化速度": {
-      "最小值": 0,
-      "最大值": 10,
-      "控制点数组": [{ "m倍频": 1, "m值": 0.2 }]
+    "amplitude_speed": {
+      "min_value": 0,
+      "max_value": 10,
+      "points": [{ "harmonic": 1, "value": 0.2 }]
     },
-    "振幅变化随机分布": {
-      "最小值": -1,
-      "最大值": 1,
-      "控制点数组": [{ "m倍频": 1, "m值": 0.5 }]
+    "amplitude_random": {
+      "min_value": -1,
+      "max_value": 1,
+      "points": [{ "harmonic": 1, "value": 0.5 }]
     },
-    "频率变化": {
-      "最小值": -0.15,
-      "最大值": 0.15,
-      "控制点数组": [{ "m倍频": 1, "m最小值": -0.01, "m最大值": 0.01 }]
+    "frequency": {
+      "min_value": -0.15,
+      "max_value": 0.15,
+      "points": [{ "harmonic": 1, "min_value": -0.01, "max_value": 0.01 }]
     },
-    "频率变化速度": {
-      "最小值": 0,
-      "最大值": 10,
-      "控制点数组": [{ "m倍频": 1, "m值": 0.2 }]
+    "frequency_speed": {
+      "min_value": 0,
+      "max_value": 10,
+      "points": [{ "harmonic": 1, "value": 0.2 }]
     },
-    "频率变化随机分布": {
-      "最小值": -1,
-      "最大值": 1,
-      "控制点数组": [{ "m倍频": 1, "m值": 0.5 }]
+    "frequency_random": {
+      "min_value": -1,
+      "max_value": 1,
+      "points": [{ "harmonic": 1, "value": 0.5 }]
     }
   },
   "timbre_filter": null,
@@ -108,7 +108,7 @@ produced by any frontend or tool.
         {
           "start_key": "a",
           "end_key": "a",
-          "type": "普通声带音",
+          "type": "voiced_core",
           "duration": 1000
         }
       ]
@@ -144,12 +144,12 @@ produced by any frontend or tool.
 - `voice`: optional engine voice parameters. Missing fields keep the defaults
   shown above.
 - `timbre`: required for on-demand vocal synthesis; object containing the six
-  timbre curve definitions shown above. Each value curve uses `最小值`,
-  `最大值`, and `控制点数组` entries with `m倍频` and `m值`; `频率变化` uses
-  `m最小值` and `m最大值` per control point. The backend resolves these curves
-  and generates the exact vocal spectral response for the request without
-  reading `.dsc` project files or caching matrices on disk. On-demand vocal
-  synthesis fails with a clear error when this field is omitted.
+  timbre curve definitions shown above. Each value curve uses `min_value`,
+  `max_value`, and `points` entries with `harmonic` and `value`; `frequency`
+  uses `min_value` and `max_value` per control point. The backend resolves these
+  curves and generates the exact vocal spectral response for the request
+  without reading `.dsc` project files or caching matrices on disk. On-demand
+  vocal synthesis fails with a clear error when this field is omitted.
 - `timbre_filter`: `null`, an array of filter values, or
   `{"harmonic": bool, "points": [{"start_x", "peak_x", "end_x", "left_sharp",
   "right_sharp", "peak", "increase"}]}`.
@@ -167,8 +167,14 @@ produced by any frontend or tool.
   `"end_control_freq"`, `"start_influencer"`, `"start_influence"`,
   `"end_influencer"`, `"end_influence"`, and `"volume_envelope"` (an array of
   `{"x", "y", "left_dx", "left_dy", "right_dx", "right_dy"}` anchors).
-  For baked notes the engine derives the nucleus span count from the number of
-  `普通声带音` segments.
+  `"type"` is an English stage type identifier such as `voiced_core`,
+  `voiced_transition`, `voiced_consonant`, `clear_fricative`,
+  `voiceless_plosive`, `voiced_plosive`, `voiced_consonant_after_voiceless`,
+  `voiced_consonant_to_vowel`, `voiced_plosive_to_vowel`,
+  `english_bglr_plosive`, `english_bglr_clear_fricative`,
+  `english_bglr_transition`, `pre_voiced_voiced_consonant`, `affricate`, or a
+  legacy `legacy_<digits>` identifier. For baked notes the engine derives the
+  nucleus span count from the number of `voiced_core` segments.
 - `phoneme_specs`: required object keyed by note id. Each value is an array of
   `{"sym", "role", "natural"?, "stretch"?}` entries, where `role` is `"O"`
   (onset), `"N"` (nucleus), or `"C"` (coda), and `natural`/`stretch` are

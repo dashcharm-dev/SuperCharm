@@ -161,16 +161,4 @@ double calculateVocalTractScale(double referenceHeight, double height) {
          (referenceHeight / height);
 }
 
-// MapStageKind（STAGE_KIND_BY_TYPE 反射表；查不到 → 0）
-int mapStageKind(const std::string& stageType) {
-  if (stageType == "普通声带音") return 1;
-  if (stageType == "浊辅音") return 2;
-  if (stageType == "清辅音后的浊辅音") return 3;
-  if (stageType == "爆破声带音") return 4;
-  if (stageType == "英语bglr爆破音") return 5;
-  if (stageType == "过度声带音") return 6;
-  if (stageType == "_9547") return 6;
-  return 0;
-}
-
 }  // namespace supercharm::engine

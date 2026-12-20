@@ -125,15 +125,15 @@ bool parse_value_curve(const Jv& root,
   const std::string path = key;
   double min_value = 0.0;
   double max_value = 0.0;
-  if (!read_number(*curve, "最小值", path, min_value, error) ||
-      !read_number(*curve, "最大值", path, max_value, error)) {
+  if (!read_number(*curve, "min_value", path, min_value, error) ||
+      !read_number(*curve, "max_value", path, max_value, error)) {
     return false;
   }
-  const Jv* points = curve->get("控制点数组");
+  const Jv* points = curve->get("points");
   if (points == nullptr || points->t != Jv::ARR) {
     return fail(
         error,
-        "field \"" + path + ".控制点数组\": expected an array of curve points");
+        "field \"" + path + ".points\": expected an array of curve points");
   }
   std::vector<double> xs;
   std::vector<double> values;
@@ -141,8 +141,7 @@ bool parse_value_curve(const Jv& root,
   values.reserve(points->a.size());
   for (size_t i = 0; i < points->a.size(); ++i) {
     const Jv& point = points->a[i];
-    const std::string point_path =
-        path + ".控制点数组[" + std::to_string(i) + "]";
+    const std::string point_path = path + ".points[" + std::to_string(i) + "]";
     if (point.t != Jv::OBJ) {
       return fail(error,
                   "field \"" + point_path + "\": expected an object, got " +
@@ -150,8 +149,8 @@ bool parse_value_curve(const Jv& root,
     }
     double harmonic = 0.0;
     double value = 0.0;
-    if (!read_number(point, "m倍频", point_path, harmonic, error) ||
-        !read_number(point, "m值", point_path, value, error)) {
+    if (!read_number(point, "harmonic", point_path, harmonic, error) ||
+        !read_number(point, "value", point_path, value, error)) {
       return false;
     }
     xs.push_back(harmonic);
@@ -164,26 +163,28 @@ bool parse_value_curve(const Jv& root,
 bool parse_frequency_curve(const Jv& root,
                            TimbreCurves& curves,
                            std::string* error) {
-  const Jv* curve = root.get("频率变化");
+  const Jv* curve = root.get("frequency");
   if (curve == nullptr) {
     return fail(error,
-                "missing required field \"频率变化\"; expected a timbre curve "
+                "missing required field \"frequency\"; expected a timbre curve "
                 "object");
   }
   if (curve->t != Jv::OBJ) {
     return fail(error,
-                "field \"频率变化\": expected an object, got " +
+                "field \"frequency\": expected an object, got " +
                     std::string(type_name(curve->t)));
   }
-  const std::string path = "频率变化";
-  if (!read_number(*curve, "最小值", path, curves.frequency_min_value, error) ||
-      !read_number(*curve, "最大值", path, curves.frequency_max_value, error)) {
+  const std::string path = "frequency";
+  if (!read_number(
+          *curve, "min_value", path, curves.frequency_min_value, error) ||
+      !read_number(
+          *curve, "max_value", path, curves.frequency_max_value, error)) {
     return false;
   }
-  const Jv* points = curve->get("控制点数组");
+  const Jv* points = curve->get("points");
   if (points == nullptr || points->t != Jv::ARR) {
     return fail(error,
-                "field \"频率变化.控制点数组\": expected an array of "
+                "field \"frequency.points\": expected an array of "
                 "curve points");
   }
   std::vector<double> xs;
@@ -194,8 +195,7 @@ bool parse_frequency_curve(const Jv& root,
   min_values.reserve(points->a.size());
   for (size_t i = 0; i < points->a.size(); ++i) {
     const Jv& point = points->a[i];
-    const std::string point_path =
-        path + ".控制点数组[" + std::to_string(i) + "]";
+    const std::string point_path = path + ".points[" + std::to_string(i) + "]";
     if (point.t != Jv::OBJ) {
       return fail(error,
                   "field \"" + point_path + "\": expected an object, got " +
@@ -204,9 +204,9 @@ bool parse_frequency_curve(const Jv& root,
     double harmonic = 0.0;
     double min_value = 0.0;
     double max_value = 0.0;
-    if (!read_number(point, "m倍频", point_path, harmonic, error) ||
-        !read_number(point, "m最小值", point_path, min_value, error) ||
-        !read_number(point, "m最大值", point_path, max_value, error)) {
+    if (!read_number(point, "harmonic", point_path, harmonic, error) ||
+        !read_number(point, "min_value", point_path, min_value, error) ||
+        !read_number(point, "max_value", point_path, max_value, error)) {
       return false;
     }
     xs.push_back(harmonic);
@@ -239,16 +239,16 @@ std::optional<TimbreCurves> parse_timbre_curves_json(const Jv& object,
     return std::nullopt;
   }
   TimbreCurves curves;
-  if (!parse_value_curve(object, "振幅变化", curves.amplitude, error) ||
+  if (!parse_value_curve(object, "amplitude", curves.amplitude, error) ||
       !parse_value_curve(
-          object, "振幅变化速度", curves.amplitude_speed, error) ||
+          object, "amplitude_speed", curves.amplitude_speed, error) ||
       !parse_value_curve(
-          object, "振幅变化随机分布", curves.amplitude_random_shape, error) ||
+          object, "amplitude_random", curves.amplitude_random_shape, error) ||
       !parse_frequency_curve(object, curves, error) ||
       !parse_value_curve(
-          object, "频率变化速度", curves.frequency_speed, error) ||
+          object, "frequency_speed", curves.frequency_speed, error) ||
       !parse_value_curve(
-          object, "频率变化随机分布", curves.frequency_random_shape, error)) {
+          object, "frequency_random", curves.frequency_random_shape, error)) {
     return std::nullopt;
   }
   return curves;

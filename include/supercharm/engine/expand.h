@@ -21,13 +21,15 @@
 #include <vector>
 
 #include "supercharm/engine/lanes.h"  // EnvAnchor
+#include "supercharm/engine/stage_type.h"
 
 namespace supercharm::engine {
 
 // ---------- 烘焙 / FT 共用的 stage 记录 ----------
 struct ExpandStage {
   // 前端展开后的 stage 字段（18 键）
-  std::string key, stageType;
+  std::string key;
+  StageType stageType = StageType::Unknown;
   double geo = 0, transGeo = 0, cfGeo = 0, preVoicedGeo = 0;
   std::string placement;  // 'Core' | 'FollowingTransition'
   double idx = 0;
@@ -87,7 +89,7 @@ struct BakedSeg {
   bool hasEndKey = false;
   std::string endKey;  // '结束音标'
   bool hasStageType = false;
-  std::string stageType;  // '类型'
+  StageType stageType = StageType::Unknown;
   bool hasGeo = false;
   double geo = 0;  // '持续时间'
   std::optional<double> cfGeo,

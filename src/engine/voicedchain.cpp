@@ -17,20 +17,6 @@ namespace {
 const double NAN_D = std::numeric_limits<double>::quiet_NaN();
 const double INF_D = std::numeric_limits<double>::infinity();
 
-// VOICED_CHAIN_KIND_TYPES（JS Set）
-const char* const VOICED_CHAIN_KIND_TYPES[] = {
-    "普通声带音",
-    "浊辅音",
-    "清辅音后的浊辅音",
-    "爆破声带音",
-    "英语bglr爆破音",
-    "_9546",
-};
-
-bool envFlagOff(const char* /*k*/) {
-  return false;
-}  // 默认路径：所有实验开关取默认值
-
 // Math.trunc（nativeGeometry）
 double nativeGeometry(double geo) { return std::trunc(geo); }
 
@@ -288,10 +274,8 @@ std::optional<VoicedChainOut> compileChain(
 
 }  // namespace
 
-bool isVoicedChainKind(const std::string& stageType) {
-  for (const char* t : VOICED_CHAIN_KIND_TYPES)
-    if (stageType == t) return true;
-  return false;
+bool isVoicedChainKind(StageType stageType) {
+  return isVoicedChainKindStageType(stageType);
 }
 
 std::optional<std::vector<VoicedChainOut>> compileVoicedChains(
@@ -303,7 +287,8 @@ std::optional<std::vector<VoicedChainOut>> compileVoicedChains(
     if (!s.hasVoicedSource || !s.hasOriginalStage) continue;
     const bool kindOK =
         isVoicedChainKind(s.stageType) ||
-        (FT_IN_CHAIN && s.stageType == "过度声带音" && s.ftFromSegment);
+        (FT_IN_CHAIN && s.stageType == StageType::VoicedTransition &&
+         s.ftFromSegment);
     if (kindOK) filtered.push_back(k);
   }
   std::stable_sort(filtered.begin(), filtered.end(), [&](size_t a, size_t b) {
