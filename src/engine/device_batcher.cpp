@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <iterator>
 #include <map>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace supercharm::engine {
@@ -46,6 +49,9 @@ std::vector<double> DeviceBatcher::evaluate(const TimbreModel& model,
   cv_.notify_one();
   std::unique_lock<std::mutex> lock(task->mutex);
   task->cv.wait(lock, [&] { return task->done; });
+  if (task->error) {
+    std::rethrow_exception(task->error);
+  }
   return std::move(task->result);
 }
 
@@ -110,26 +116,32 @@ void DeviceBatcher::run() {
               std::make_move_iterator(task->weights.end()));
         }
         std::vector<double> values;
+        std::exception_ptr error;
         try {
           values = model.sample_at_rows(combined_rows, combined_weights);
+          if (values.size() != total_rows) {
+            throw std::runtime_error("timbre response evaluator returned " +
+                                     std::to_string(values.size()) +
+                                     " values for " +
+                                     std::to_string(total_rows) + " rows");
+          }
         } catch (...) {
           values.clear();
+          error = std::current_exception();
         }
         std::size_t offset = 0;
         for (std::size_t i = 0; i < chunk.size(); ++i) {
           const std::size_t row_count = row_counts[i];
-          const std::size_t remaining =
-              offset < values.size() ? values.size() - offset : 0;
-          const std::size_t value_count = std::min(row_count, remaining);
-          if (value_count > 0) {
+          if (!error) {
             chunk[i]->result.assign(
                 values.begin() + static_cast<std::ptrdiff_t>(offset),
                 values.begin() +
-                    static_cast<std::ptrdiff_t>(offset + value_count));
+                    static_cast<std::ptrdiff_t>(offset + row_count));
           }
-          offset += value_count;
+          offset += row_count;
           {
             std::lock_guard<std::mutex> lock(chunk[i]->mutex);
+            chunk[i]->error = error;
             chunk[i]->done = true;
           }
           chunk[i]->cv.notify_all();

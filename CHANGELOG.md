@@ -53,6 +53,10 @@
   and POSIX client auto-start.
 - Added `--idle-exit-seconds` for clean daemon shutdown after inactivity;
   auto-started resampler daemons use a 300-second idle timeout.
+- Tightened synthesis request validation (negative `total_seconds`, empty or
+  duplicate lyric-note ids, non-positive `pitch_notes` durations, and clearer
+  missing phoneme diagnostics); `DeviceBatcher` now propagates evaluation
+  errors instead of silently returning incomplete rows.
 - Added cross-request micro-batching of timbre-response evaluation per device
   (`DeviceBatcher`, `--micro-batch-window-ms`, `--workers-per-device`), with
   GoogleTest coverage for chunked results and concurrent sampling; fixed the

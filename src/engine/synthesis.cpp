@@ -438,6 +438,12 @@ std::optional<SynthesisResult> synthesize(
     return fail("clear_consonant_gain must be finite, got " +
                 std::to_string(request.clear_consonant_gain));
   }
+  if (!std::isfinite(request.total_seconds) || request.total_seconds < 0.0) {
+    return fail("invalid total_seconds: got " +
+                std::to_string(request.total_seconds) +
+                "; expected a non-negative finite number (0 derives the "
+                "length from notes)");
+  }
   for (size_t i = 0; i < request.notes.size(); i++) {
     const SynthNote& note = request.notes[i];
     if (!std::isfinite(note.midi) || !std::isfinite(note.start_seconds) ||
@@ -448,6 +454,10 @@ std::optional<SynthesisResult> synthesize(
     if (note.lyric.empty()) {
       continue;
     }
+    if (note.id.empty()) {
+      return fail("note[" + std::to_string(i) +
+                  "] has an empty id; note ids must be non-empty strings");
+    }
     if (!(note.end_seconds > note.start_seconds)) {
       return fail("note[" + std::to_string(i) + "] \"" + note.id +
                   "\" has a non-positive duration: start_seconds=" +
@@ -455,17 +465,26 @@ std::optional<SynthesisResult> synthesize(
                   ", end_seconds=" + std::to_string(note.end_seconds));
     }
   }
-
+  for (size_t i = 0; i < request.pitch_notes.size(); i++) {
+    const SynthPitchNote& note = request.pitch_notes[i];
+    if (!std::isfinite(note.midi) || !std::isfinite(note.start_seconds) ||
+        !std::isfinite(note.end_seconds)) {
+      return fail("pitch_notes[" + std::to_string(i) +
+                  "] has non-finite timing or pitch values");
+    }
+    if (!(note.end_seconds > note.start_seconds)) {
+      return fail("pitch_notes[" + std::to_string(i) +
+                  "] has a non-positive duration: start_seconds=" +
+                  std::to_string(note.start_seconds) +
+                  ", end_seconds=" + std::to_string(note.end_seconds));
+    }
+  }
   double total_seconds = request.total_seconds;
-  if (!(total_seconds > 0)) {
+  if (total_seconds <= 0.0) {
     total_seconds = 0.0;
     for (const auto& note : request.notes) {
       total_seconds = std::max(total_seconds, note.end_seconds);
     }
-  }
-  if (!std::isfinite(total_seconds) || total_seconds < 0) {
-    return fail("invalid total_seconds: got " + std::to_string(total_seconds) +
-                "; expected a non-negative finite number");
   }
   const double total = std::round(total_seconds * kSampleRate);
   if (!std::isfinite(total) || total < 0 || total > 9007199254740991.0) {
@@ -476,9 +495,14 @@ std::optional<SynthesisResult> synthesize(
   std::vector<ExpandNoteIn> notes_in;
   std::vector<ScoreNoteIn> score_notes;
   std::map<std::string, SynthNote> note_by_id;
-  for (const auto& note : request.notes) {
+  for (size_t i = 0; i < request.notes.size(); i++) {
+    const auto& note = request.notes[i];
     if (note.lyric.empty()) {
       continue;
+    }
+    if (note_by_id.find(note.id) != note_by_id.end()) {
+      return fail("note[" + std::to_string(i) + "] has duplicate id \"" +
+                  note.id + "\"; note ids must be unique");
     }
     ExpandNoteIn expand_note;
     expand_note.id = note.id;
@@ -615,18 +639,30 @@ std::optional<SynthesisResult> synthesize(
   auto spec_table =
       buildSpecTable(lyrics, voicebank.g2p, voicebank.lexicon, phoneme_fields);
   if (!spec_table.has_value()) {
-    std::string missing;
+    std::string message =
+        "failed to build phoneme spec table; check the voicebank lexicon, "
+        "G2P data, and optional phoneme_fields";
     for (const auto& lyric : lyrics) {
-      if (voicebank.lexicon.find(lyric) == voicebank.lexicon.end()) {
-        missing = lyric;
+      const bool has_fields =
+          phoneme_fields != nullptr &&
+          phoneme_fields->find(lyric) != phoneme_fields->end();
+      if (has_fields) {
+        continue;
+      }
+      const auto lexicon_it = voicebank.lexicon.find(lyric);
+      if (lexicon_it == voicebank.lexicon.end() || lexicon_it->second.empty()) {
+        message += ": lyric \"" + lyric +
+                   "\" is not in the lexicon and has no phoneme_fields entry";
         break;
       }
-    }
-    std::string message =
-        "failed to build phoneme spec table; check the voicebank lexicon and "
-        "G2P data";
-    if (!missing.empty()) {
-      message += ": lyric \"" + missing + "\" is not in the lexicon";
+      const std::string& pinyin = lexicon_it->second.front();
+      if (voicebank.g2p.syllables.find(pinyin) ==
+          voicebank.g2p.syllables.end()) {
+        message += ": lyric \"" + lyric + "\" maps to pinyin \"" + pinyin +
+                   "\", which is not in G2P syllables, and the lyric has no "
+                   "phoneme_fields entry";
+        break;
+      }
     }
     return fail(message);
   }

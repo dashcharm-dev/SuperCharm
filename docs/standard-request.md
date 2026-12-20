@@ -112,9 +112,10 @@ produced by any frontend or tool.
   `end_seconds`; `lyric` may be empty for rest/gap entries. `id` defaults to
   `n<index>`, `midi` defaults to `60`. Optional fields: `early_end_seconds`,
   `attack_seconds`, `release_seconds`, `put_clear_in_previous_note`,
-  `coda_stage`.
+  `coda_stage`. Ids of lyric-bearing notes must be non-empty and unique.
 - `pitch_notes`: optional array overriding the pitch track; if omitted, pitch
-  notes are derived from `notes`.
+  notes are derived from `notes`. Each entry needs `end_seconds >
+  start_seconds`.
 - `pitch_curve`: optional array of `{"time_seconds", "midi_pitch",
   "interpolation"}` points (strictly increasing times). When present it
   overrides pitch evaluation with continuous linear interpolation between
@@ -154,5 +155,7 @@ produced by any frontend or tool.
   lexicon/G2P tables.
 - All `*_seconds` fields (`start_seconds`, `end_seconds`, transition, attack,
   release, early-end, and technique times) are in seconds.
+- `total_seconds`: optional non-negative length; `0` derives the length from
+  the last note end.
 - Only sample rate `16000` is currently supported; other rates return a clear
   unsupported-value error.

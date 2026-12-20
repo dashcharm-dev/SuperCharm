@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -269,6 +270,21 @@ TEST_F(DeviceBatcherTest, StopIsIdempotent) {
   supercharm::engine::DeviceBatcher batcher(4, 0);
   batcher.stop();
   batcher.stop();
+}
+
+TEST_F(DeviceBatcherTest, PropagatesSamplingErrorsAndStaysUsable) {
+  supercharm::engine::DeviceBatcher batcher(8, 0);
+  const std::vector<double> rows = {1.0};
+  const std::vector<double> bad_weights(static_cast<size_t>(kModelCols + 1),
+                                        0.0);
+  EXPECT_THROW(batcher.evaluate(*model_, rows, bad_weights),
+               std::invalid_argument);
+  const std::vector<double> weights(static_cast<size_t>(kModelCols), 0.0);
+  const std::vector<double> actual = batcher.evaluate(*model_, rows, weights);
+  ASSERT_EQ(actual.size(), 1u);
+  const std::vector<double> expected = model_->sample_at_rows(rows, weights);
+  ASSERT_EQ(expected.size(), 1u);
+  EXPECT_NEAR(actual[0], expected[0], 1e-12);
 }
 
 }  // namespace

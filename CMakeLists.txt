@@ -201,6 +201,11 @@ if(SUPERCHARM_BUILD_TESTS)
   add_executable(synthesis_smoke_test tests/synthesis_smoke_test.cpp)
   target_link_libraries(synthesis_smoke_test PRIVATE supercharm_core)
   supercharm_enable_warnings(synthesis_smoke_test)
+  add_executable(synthesis_request_test tests/synthesis_request_test.cpp)
+  target_link_libraries(synthesis_request_test PRIVATE supercharm_core
+                                                       GTest::gtest_main)
+  supercharm_enable_warnings(synthesis_request_test)
+  gtest_discover_tests(synthesis_request_test DISCOVERY_MODE PRE_TEST)
   find_package(
     Python3
     COMPONENTS Interpreter
@@ -237,7 +242,8 @@ if(SUPERCHARM_BUILD_TESTS)
     timbre_model_test
     resampler_test
     device_batcher_test
-    synthesis_smoke_test)
+    synthesis_smoke_test
+    synthesis_request_test)
 endif()
 
 if(TARGET insight_cpu_backend)

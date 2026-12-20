@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -33,6 +34,7 @@ class DeviceBatcher {
     std::vector<double> rows;
     std::vector<double> weights;
     std::vector<double> result;
+    std::exception_ptr error;
     std::mutex mutex;
     std::condition_variable cv;
     bool done = false;
