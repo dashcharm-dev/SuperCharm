@@ -35,11 +35,11 @@ cmake --build build
 # ctest --test-dir build --output-on-failure
 
 # Optional: NVIDIA GPU backend (requires an NVIDIA driver and CUDA Toolkit 12.x; keep commented if not needed)
-# cmake -S . -B build-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=ON
-# cmake --build build-cuda
+# cmake -S . -B build-gpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=ON
+# cmake --build build-gpu
 
 # Optional: GPU build tests (keep commented if not needed)
-# ctest --test-dir build-cuda --output-on-failure
+# ctest --test-dir build-gpu --output-on-failure
 ```
 
 On Windows, run these commands from a Visual Studio developer command prompt (or another shell where CMake can find the C++ compiler). The built executable is `build\SuperCharm.exe` on Windows and `build/SuperCharm` on Linux/macOS.
