@@ -5,6 +5,12 @@ project(
   VERSION 0.1.0
   LANGUAGES CXX)
 
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+foreach(_supercharm_config Debug Release RelWithDebInfo MinSizeRel)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_supercharm_config}
+      "${CMAKE_BINARY_DIR}/bin")
+endforeach()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -226,9 +232,28 @@ if(SUPERCHARM_BUILD_TESTS)
         --exe "$<TARGET_FILE:SuperCharm>" --voicebank
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/voicebank" --projects-dir
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/projects" --output-dir
-        "${CMAKE_BINARY_DIR}/test-output/wav" --match "还房贷 (87)" --paths http
+        "${CMAKE_BINARY_DIR}/test-output/smoke" --match "还房贷 (87)" --paths http
         --device cpu:0)
     set_tests_properties(dsc_project_smoke_test PROPERTIES TIMEOUT 180)
+    include(ProcessorCount)
+    ProcessorCount(_supercharm_render_jobs)
+    if(_supercharm_render_jobs EQUAL 0)
+      set(_supercharm_render_jobs 1)
+    elseif(_supercharm_render_jobs GREATER 16)
+      set(_supercharm_render_jobs 16)
+    endif()
+    add_test(
+      NAME dsc_projects_full_render_test
+      COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/project_regression_test.py"
+        --exe "$<TARGET_FILE:SuperCharm>" --voicebank
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/voicebank" --projects-dir
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/projects" --output-dir
+        "${CMAKE_BINARY_DIR}/test-output/wav" --paths http --device auto --jobs
+        ${_supercharm_render_jobs} --batch-size 16 --clean-output)
+    set_tests_properties(dsc_projects_full_render_test
+                         PROPERTIES TIMEOUT 0 LABELS "full-render")
   endif()
 endif()
 

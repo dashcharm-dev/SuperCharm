@@ -33,7 +33,7 @@ git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insigh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
 cmake --build build
 
-# Optional: CPU tests (keep commented if not needed)
+# Optional: CPU tests (renders every .dsc project in full to build/test-output/wav, which is slow; add -LE full-render to skip the full listening render)
 # ctest --test-dir build --output-on-failure
 
 # Optional: NVIDIA GPU backend (requires an NVIDIA driver and CUDA Toolkit 12.x; keep commented if not needed)
@@ -44,7 +44,7 @@ cmake --build build
 # ctest --test-dir build-gpu --output-on-failure
 ```
 
-On Windows, run these commands from a Visual Studio developer command prompt (or another shell where CMake can find the C++ compiler). The built executable is `build\SuperCharm.exe` on Windows and `build/SuperCharm` on Linux/macOS.
+On Windows, run these commands from a Visual Studio developer command prompt (or another shell where CMake can find the C++ compiler). The executable and its runtime libraries are placed together in `build\bin` (`build/bin` on Linux/macOS); the executable is `build\bin\SuperCharm.exe` on Windows and `build/bin/SuperCharm` on Linux/macOS. Copy that directory to distribute the backend.
 
 ## Branches
 

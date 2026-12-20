@@ -36,7 +36,7 @@ jobs:
       - name: Build
         run: cmake --build build -j"$(nproc)"
       - name: Run CTest suite
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure -LE full-render
 
   dsc-projects:
     name: DSC Projects (CPU, shard ${{ matrix.shard }}/4)
@@ -75,7 +75,7 @@ jobs:
       - name: Render all known .dsc projects through the backend
         run: |
           python3 tests/integration/project_regression_test.py \
-            --exe build/SuperCharm \
+            --exe build/bin/SuperCharm \
             --voicebank tests/fixtures/voicebank \
             --projects-dir tests/projects \
             --output-dir test-output/wav \

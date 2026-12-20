@@ -32,7 +32,7 @@ git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insigh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
 cmake --build build
 
-# 可选：CPU 测试（不需要时请保持注释）
+# 可选：CPU 测试（包含完整渲染全部 .dsc 到 build/test-output/wav，耗时较长；加 -LE full-render 可跳过完整试听渲染）
 # ctest --test-dir build --output-on-failure
 
 # 可选：编译 NVIDIA GPU 后端（需要 NVIDIA 显卡驱动与 CUDA Toolkit 12.x；不需要时请保持注释）
@@ -43,7 +43,7 @@ cmake --build build
 # ctest --test-dir build-gpu --output-on-failure
 ```
 
-Windows 请在 Visual Studio 开发者命令行中执行上述命令（或确保 CMake 能找到 C++ 编译器）。编译产物在 Windows 下为 `build\SuperCharm.exe`，在 Linux/macOS 下为 `build/SuperCharm`。
+Windows 请在 Visual Studio 开发者命令行中执行上述命令（或确保 CMake 能找到 C++ 编译器）。可执行文件与运行所需的动态库统一放在 `build\bin`（Linux/macOS 下为 `build/bin`），Windows 下可执行文件为 `build\bin\SuperCharm.exe`，Linux/macOS 下为 `build/bin/SuperCharm`；复制 `bin` 目录即可分发后端。
 
 ## 分支说明
 

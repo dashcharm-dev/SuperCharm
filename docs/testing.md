@@ -34,29 +34,44 @@ backend entry points.
 
 ## Local full render and listening
 
-Run the full-duration regression on CPU and write one WAV per project to
-`test-output/wav/` (ignored by Git):
+CTest renders every `.dsc` project in full into `build/test-output/wav/`
+(ignored by Git), mirroring the subdirectories of `tests/projects/` so each
+project has one full-length WAV:
+
+```bash
+ctest --test-dir build -R dsc_projects_full_render_test --output-on-failure
+```
+
+The same test runs with `ctest --test-dir build --output-on-failure`; add
+`-LE full-render` to run only the fast tests. `dsc_project_smoke_test` is a
+short check that writes its single WAV under `build/test-output/smoke/`.
+
+The underlying command (adjust `--device` to `cpu:0`, `gpu:0`, or leave it
+unset to compare CPU and GPU and print the speedup):
 
 ```bash
 python tests/integration/project_regression_test.py \
-  --exe build-release/SuperCharm.exe \
+  --exe build/bin/SuperCharm.exe \
   --voicebank tests/fixtures/voicebank \
   --projects-dir tests/projects \
-  --output-dir test-output/wav \
+  --output-dir build/test-output/wav \
   --paths http \
-  --device cpu:0 \
-  --jobs 4 \
-  --batch-size 8
+  --device auto \
+  --jobs 8 \
+  --batch-size 16 \
+  --clean-output
 ```
 
+- `--device auto` picks the first available GPU, otherwise CPU, for a single
+  batched render. Omit `--device` to run CPU and every available GPU and
+  compare their outputs and speedup; use `--no-gpu-compare` to force CPU-only.
 - `--jobs N` sends up to `N` concurrent requests to the daemon; requests with
-  the same timbre share the in-memory generated vocal model and can be batched
-  by the device micro-batcher.
+  the same timbre share the in-memory generated vocal model and are merged by
+  the device micro-batcher.
 - `--batch-size N` submits projects together so identical timbres and devices
   can reuse/batch work.
-- Omit `--device` to let the script detect available devices; when a GPU is
-  available it runs CPU and GPU and prints the measured speedup (including
-  values below `1.0x`). Use `--no-gpu-compare` to force CPU-only.
+- `--clean-output` clears the output directory first so stale files do not
+  remain; the full render test uses it.
 - `--paths cli,http,client` checks all synthesis entry points against each
   other. Use `--match` or `--limit` for a smaller subset.
 - `--max-samples N` truncates each rendered project for quick checks; omit it
@@ -64,8 +79,8 @@ python tests/integration/project_regression_test.py \
 
 ## CI
 
-The unit-test workflow runs CTest, including `dsc_project_smoke_test`.
-The `dsc-projects` workflow job renders the whole `.dsc` corpus through the
-HTTP daemon in parallel shards with a short per-project sample cap so every
-known project is converted and synthesized in CI. Full-length WAV files are
-for local runs and listening, not CI artifacts.
+The unit-test workflow runs CTest with `-LE full-render`, including
+`dsc_project_smoke_test`. The `dsc-projects` workflow job renders the whole
+`.dsc` corpus through the HTTP daemon in parallel shards with a short
+per-project sample cap so every known project is converted and synthesized in
+CI. Full-length WAV files are for local runs and listening, not CI artifacts.

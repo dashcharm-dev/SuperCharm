@@ -8,6 +8,7 @@ import concurrent.futures
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -339,6 +340,11 @@ def main() -> int:
         help="device(s) to test; default auto-selects CPU and available GPUs",
     )
     parser.add_argument(
+        "--clean-output",
+        action="store_true",
+        help="remove --output-dir before rendering",
+    )
+    parser.add_argument(
         "--no-gpu-compare",
         action="store_true",
         help="only run the CPU device even when a GPU is available",
@@ -389,11 +395,25 @@ def main() -> int:
             parser.error(f"unknown path in --paths: {path_name}")
     jobs = max(1, args.jobs)
     batch_size = max(1, args.batch_size)
+    if args.clean_output and (
+        output_dir == projects_dir or projects_dir in output_dir.parents
+    ):
+        parser.error("--output-dir must be outside --projects-dir with --clean-output")
 
     env = os.environ.copy()
     env["SUPERCHARM_AUTH_TOKEN"] = TOKEN
     if args.device:
-        devices = args.device
+        if "auto" in args.device:
+            if len(args.device) != 1:
+                parser.error("--device auto cannot be combined with other devices")
+            _, available = list_devices(exe, env)
+            gpus = [device for device in available if device.startswith("gpu:")]
+            cpu = [device for device in available if device.startswith("cpu:")]
+            if not cpu:
+                cpu = ["cpu:0"]
+            devices = (gpus or cpu)[:1]
+        else:
+            devices = args.device
     else:
         _, available = list_devices(exe, env)
         cpu = [device for device in available if device.startswith("cpu:")]
@@ -404,6 +424,9 @@ def main() -> int:
             devices = cpu[:1] + gpus
         else:
             devices = cpu[:1]
+
+    if args.clean_output and output_dir.exists():
+        shutil.rmtree(output_dir)
 
     projects = discover_projects(projects_dir)
     if args.match:
@@ -461,7 +484,7 @@ def main() -> int:
         for batch_start in range(0, len(plans), batch_size):
             batch = plans[batch_start : batch_start + batch_size]
             expected: list[bytes | None] = [None] * len(batch)
-            expected_label = ""
+            expected_labels: list[str] = [""] * len(batch)
             for device in devices:
                 port = daemons.get(device, (None, None))[0]
                 for path_name in paths:
@@ -490,19 +513,18 @@ def main() -> int:
                         rendered = mix_tracks(tracks, plan.total_samples)
                         if expected[plan_index] is None:
                             expected[plan_index] = rendered
-                            if not expected_label:
-                                expected_label = f"{device}/{path_name}"
-                                out_path = output_dir / plan.source.relative_to(
-                                    projects_dir
-                                ).with_suffix(".wav")
-                                write_wav_samples(out_path, read_wav_samples(rendered))
+                            expected_labels[plan_index] = f"{device}/{path_name}"
+                            out_path = output_dir / plan.source.relative_to(
+                                projects_dir
+                            ).with_suffix(".wav")
+                            write_wav_samples(out_path, read_wav_samples(rendered))
                         else:
                             diff = max_sample_diff(expected[plan_index], rendered)
                             if diff != 0:
                                 raise RuntimeError(
                                     f"output mismatch for {plan.source}: "
-                                    f"{expected_label} vs {device}/{path_name}: "
-                                    f"max_diff={diff}"
+                                    f"{expected_labels[plan_index]} vs "
+                                    f"{device}/{path_name}: max_diff={diff}"
                                 )
             for plan in batch:
                 completed += 1

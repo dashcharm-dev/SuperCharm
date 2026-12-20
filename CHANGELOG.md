@@ -78,3 +78,10 @@
 - `SuperCharm.exe` now accepts UTAU/OpenUtau positional resampler arguments
   directly (no `--resampler` switch), matching OpenUtau's `ExeResampler`
   invocation; integration tests cover the bare invocation layout.
+- Build outputs now place executables and runtime libraries together in
+  `build/bin`, making the runnable directory easy to copy.
+- Added `dsc_projects_full_render_test` (`full-render` label), which renders
+  every `.dsc` project in full with device batching into
+  `build/test-output/wav/` using the same directory hierarchy as
+  `tests/projects/`; `--device auto` selects GPU when available, otherwise
+  CPU. The quick smoke WAV moved to `build/test-output/smoke/`.
