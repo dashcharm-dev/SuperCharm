@@ -184,6 +184,7 @@ if(SUPERCHARM_BUILD_TESTS)
   FetchContent_MakeAvailable(googletest)
   include(GoogleTest)
   enable_testing()
+  include_directories(${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(timbre_ops_test tests/timbre_ops_test.cpp)
   target_link_libraries(timbre_ops_test PRIVATE supercharm_core
                                                 GTest::gtest_main)

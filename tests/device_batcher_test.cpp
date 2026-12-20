@@ -12,18 +12,13 @@
 #include "insight/init.h"
 #include "supercharm/engine/device_batcher.h"
 #include "supercharm/engine/timbre_model.h"
+#include "tests/insight_test_runtime.h"
 
 namespace {
 
-constexpr int kModelCols = 1000;
+using supercharm::test_support::ensure_insight_initialized;
 
-void ensure_insight_initialized() {
-  static const bool initialized = [] {
-    ins::init();
-    return true;
-  }();
-  (void)initialized;
-}
+constexpr int kModelCols = 1000;
 
 void write_u32_be(std::ofstream& stream, uint32_t value) {
   const unsigned char bytes[4] = {

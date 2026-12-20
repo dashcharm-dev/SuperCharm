@@ -13,6 +13,7 @@
 #include "supercharm/engine/synthesis_json.h"
 #include "supercharm/engine/timbre_curves.h"
 #include "supercharm/engine/vocal_timbre_generator.h"
+#include "tests/insight_test_runtime.h"
 
 #ifndef SUPERCHARM_FIXTURES_DIR
 #error "SUPERCHARM_FIXTURES_DIR must be defined for fixture tests"
@@ -20,13 +21,7 @@
 
 namespace {
 
-void ensure_insight_initialized() {
-  static const bool initialized = [] {
-    ins::init();
-    return true;
-  }();
-  (void)initialized;
-}
+using supercharm::test_support::ensure_insight_initialized;
 
 std::string read_text_file(const std::string& path) {
   std::ifstream stream(path, std::ios::binary);

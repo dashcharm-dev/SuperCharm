@@ -10,6 +10,7 @@
 #include "supercharm/engine/synthesis.h"
 #include "supercharm/engine/timbre_curves.h"
 #include "supercharm/engine/timbre_model.h"
+#include "tests/insight_test_runtime.h"
 
 int main(int argc, char** argv) {
   if (argc < 3) {
@@ -17,7 +18,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   try {
-    ins::init();
+    supercharm::test_support::ensure_insight_initialized();
     auto voicebank = supercharm::engine::loadVoicebankAssets(argv[1]);
     if (!voicebank.has_value()) {
       std::cerr << "failed to load voicebank assets from " << argv[1] << "\n";

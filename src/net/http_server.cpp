@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -141,6 +142,9 @@ class ServerConnection {
 #endif
 #ifdef _WIN32
       const int written = send(socket_, data + sent, chunk, 0);
+#elif defined(MSG_NOSIGNAL)
+      const ssize_t written =
+          send(socket_, data + sent, static_cast<size_t>(chunk), MSG_NOSIGNAL);
 #else
       const ssize_t written =
           send(socket_, data + sent, static_cast<size_t>(chunk), 0);
@@ -420,6 +424,9 @@ void handle_connection(ServerConnection& connection,
 bool run_http_server(const HttpServerOptions& options,
                      const HttpHandler& handler,
                      std::string* error) {
+#ifndef _WIN32
+  std::signal(SIGPIPE, SIG_IGN);
+#endif
   if (options.use_tls &&
       (options.tls_cert.empty() || options.tls_key.empty())) {
     if (error) {

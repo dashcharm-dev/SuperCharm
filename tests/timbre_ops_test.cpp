@@ -7,19 +7,14 @@
 
 #include "insight/init.h"
 #include "supercharm/ops/timbre_ops.h"
+#include "tests/insight_test_runtime.h"
 
 namespace {
 
+using supercharm::test_support::ensure_insight_initialized;
+
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kTwoPi = 6.28318530717958647692;
-
-void ensure_insight_initialized() {
-  static const bool initialized = [] {
-    ins::init();
-    return true;
-  }();
-  (void)initialized;
-}
 
 }  // namespace
 
