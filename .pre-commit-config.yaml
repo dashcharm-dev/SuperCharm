@@ -3,7 +3,8 @@ exclude: |
     third_party/.+|
     build/.+|
     tests/projects/.+|
-    tests/fixtures/voicebank/.+
+    tests/fixtures/voicebank/.+|
+    tests/fixtures/frontend/.+
   )$
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

@@ -8,9 +8,13 @@ The editor UI lives in the separate `SuperCharm-Frontend` repository.
 
 The backend does not detect, read, or parse `.dsc` project files. Project
 loading and `.dsc` parsing belong to `SuperCharm-Frontend`; the frontend
-translates a project into the backend's standard request format. The backend
-accepts only that standard request format through stdin or HTTP POST (plus the
-UTAU/OpenUtau external-resampler argument convention for `--resampler`).
+translates a project into the backend's standard request format. Language-side
+work also belongs to frontends: lyric-to-phoneme conversion (G2P) and syllable
+stage template expansion produce the request's `phoneme_specs` and
+`baked_stages`. The backend accepts only that standard request format through
+stdin or HTTP POST (plus the UTAU/OpenUtau external-resampler argument
+convention for `--resampler`), and its voicebank loader only reads the engine
+assets (`tts-foundation-v1.json.gz` and the unfiltered clear-fricative source).
 
 ## Synthesis pipeline
 
@@ -20,7 +24,7 @@ The singing synthesis backend follows the Dashichang reconstruction pipeline:
 standard request (stdin or HTTP POST) or resampler arguments
         |
         v
-phoneme planning / templates / G2P
+frontend-provided phoneme specs + baked stages
         |
         v
 stage and formant-slot expansion

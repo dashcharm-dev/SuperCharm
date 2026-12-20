@@ -57,6 +57,10 @@
   duplicate lyric-note ids, non-positive `pitch_notes` durations, and clearer
   missing phoneme diagnostics); `DeviceBatcher` now propagates evaluation
   errors instead of silently returning incomplete rows.
+- Moved G2P and syllable stage template expansion out of the backend: voicebank
+  loading now requires only `tts-foundation-v1.json.gz`; requests must carry
+  per-note `phoneme_specs` (`sym`/`role`/`natural`/`stretch`) and expanded
+  `baked_stages` (the old lyric-keyed `phoneme_fields` path was removed).
 - Added cross-request micro-batching of timbre-response evaluation per device
   (`DeviceBatcher`, `--micro-batch-window-ms`, `--workers-per-device`), with
   GoogleTest coverage for chunked results and concurrent sampling; fixed the

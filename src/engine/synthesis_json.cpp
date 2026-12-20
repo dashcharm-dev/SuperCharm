@@ -430,35 +430,64 @@ bool read_baked_stages(const Jv& value, BakedMap& baked, std::string* error) {
   return true;
 }
 
-bool read_phoneme_fields(const Jv& value,
-                         std::map<std::string, PhonemeFields>& fields,
-                         std::string* error) {
+bool read_phoneme_specs(const Jv& value,
+                        std::map<std::string, std::vector<SpecEntry>>& specs,
+                        std::string* error) {
   if (value.t != Jv::OBJ) {
     return fail(error,
-                "field \"phoneme_fields\": expected an object keyed by lyric");
+                "field \"phoneme_specs\": expected an object keyed by note id");
   }
   for (const auto& entry : value.o) {
-    const std::string path = "phoneme_fields." + entry.first;
-    if (entry.second.t != Jv::OBJ) {
+    const std::string path = "phoneme_specs." + entry.first;
+    if (entry.second.t != Jv::ARR) {
       return fail(error,
-                  "field \"" + path + "\": expected an object, got " +
-                      type_name(entry.second.t) + " (" +
+                  "field \"" + path +
+                      "\": expected an array of phoneme spec "
+                      "objects, got " +
+                      std::string(type_name(entry.second.t)) + " (" +
                       describe_value(entry.second) + ")");
     }
-    PhonemeFields parsed;
-    if (!read_optional_string_opt(
-            entry.second, "onset", path, parsed.o, error) ||
-        !read_optional_string_opt(
-            entry.second, "nucleus", path, parsed.nuc, error) ||
-        !read_optional_string_opt(
-            entry.second, "coda", path, parsed.c, error) ||
-        !read_optional_string_opt(
-            entry.second, "left_aux", path, parsed.la, error) ||
-        !read_optional_string_opt(
-            entry.second, "right_aux", path, parsed.ra, error)) {
-      return false;
+    std::vector<SpecEntry> parsed;
+    parsed.reserve(entry.second.a.size());
+    for (size_t i = 0; i < entry.second.a.size(); i++) {
+      const Jv& item = entry.second.a[i];
+      const std::string item_path = path + "[" + std::to_string(i) + "]";
+      if (item.t != Jv::OBJ) {
+        return fail(error,
+                    "field \"" + item_path +
+                        "\": expected a phoneme spec object, got " +
+                        std::string(type_name(item.t)) + " (" +
+                        describe_value(item) + ")");
+      }
+      SpecEntry spec;
+      if (!read_required_string(item, "sym", item_path, spec.sym, error)) {
+        return false;
+      }
+      if (spec.sym.empty()) {
+        return fail(error,
+                    "field \"" + item_path +
+                        ".sym\": expected a non-empty phoneme symbol");
+      }
+      std::string role;
+      if (!read_required_string(item, "role", item_path, role, error)) {
+        return false;
+      }
+      if (role != "O" && role != "N" && role != "C") {
+        return fail(error,
+                    "field \"" + item_path +
+                        ".role\": expected \"O\", \"N\", or \"C\", got \"" +
+                        role + "\"");
+      }
+      spec.role = role;
+      if (!read_optional_number_opt(
+              item, "natural", item_path, spec.natural, error) ||
+          !read_optional_number_opt(
+              item, "stretch", item_path, spec.stretch, error)) {
+        return false;
+      }
+      parsed.push_back(std::move(spec));
     }
-    fields[entry.first] = std::move(parsed);
+    specs[entry.first] = std::move(parsed);
   }
   return true;
 }
@@ -642,9 +671,9 @@ std::optional<SynthesisRequest> parse_synthesis_request_json(
       return std::nullopt;
     }
   }
-  if (const Jv* phoneme_fields = root.get("phoneme_fields")) {
-    if (phoneme_fields->t != Jv::NUL &&
-        !read_phoneme_fields(*phoneme_fields, request.phoneme_fields, error)) {
+  if (const Jv* phoneme_specs = root.get("phoneme_specs")) {
+    if (phoneme_specs->t != Jv::NUL &&
+        !read_phoneme_specs(*phoneme_specs, request.phoneme_specs, error)) {
       return std::nullopt;
     }
   }

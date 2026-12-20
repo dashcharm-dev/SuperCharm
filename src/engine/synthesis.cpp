@@ -548,23 +548,27 @@ std::optional<SynthesisResult> synthesize(
     flag.continuesToRight = entry.second.continues_to_right;
     ft_flags[entry.first] = flag;
   }
-  std::optional<std::vector<ExpandStage>> stage_records_opt;
-  if (!request.baked_stages.empty()) {
-    stage_records_opt =
-        expandNoteStagesFromBaked(notes_in, request.baked_stages, ft_flags);
-    if (!stage_records_opt.has_value()) {
+  if (request.baked_stages.empty()) {
+    return fail(
+        "missing baked_stages: frontends must expand syllable stage templates "
+        "for every lyric note before sending the request");
+  }
+  for (const auto& note : notes_in) {
+    const auto baked_it = request.baked_stages.find(note.id);
+    if (baked_it == request.baked_stages.end() ||
+        baked_it->second.core.empty()) {
       return fail(
-          "failed to expand baked note stages; check that every note has "
-          "complete baked_stages entries");
+          "missing baked_stages for note \"" + note.id +
+          "\"; frontends must expand syllable stage templates for every lyric "
+          "note before sending the request");
     }
-  } else {
-    stage_records_opt = expandNoteStages(
-        notes_in, voicebank.templates, voicebank.lexicon, ft_flags);
-    if (!stage_records_opt.has_value()) {
-      return fail(
-          "failed to expand note stages; check that every lyric has a "
-          "pronunciation and stage template in the voicebank");
-    }
+  }
+  auto stage_records_opt =
+      expandNoteStagesFromBaked(notes_in, request.baked_stages, ft_flags);
+  if (!stage_records_opt.has_value()) {
+    return fail(
+        "failed to expand baked note stages; check that every lyric note has "
+        "complete baked_stages entries");
   }
   std::vector<ExpandStage>& stage_records = *stage_records_opt;
 
@@ -629,42 +633,15 @@ std::optional<SynthesisResult> synthesize(
     }
   }
 
-  std::vector<std::string> lyrics;
-  lyrics.reserve(score_notes.size());
+  std::map<std::string, std::vector<SpecEntry>> spec_table;
   for (const auto& note : score_notes) {
-    lyrics.push_back(note.lyric);
-  }
-  const std::map<std::string, PhonemeFields>* phoneme_fields =
-      request.phoneme_fields.empty() ? nullptr : &request.phoneme_fields;
-  auto spec_table =
-      buildSpecTable(lyrics, voicebank.g2p, voicebank.lexicon, phoneme_fields);
-  if (!spec_table.has_value()) {
-    std::string message =
-        "failed to build phoneme spec table; check the voicebank lexicon, "
-        "G2P data, and optional phoneme_fields";
-    for (const auto& lyric : lyrics) {
-      const bool has_fields =
-          phoneme_fields != nullptr &&
-          phoneme_fields->find(lyric) != phoneme_fields->end();
-      if (has_fields) {
-        continue;
-      }
-      const auto lexicon_it = voicebank.lexicon.find(lyric);
-      if (lexicon_it == voicebank.lexicon.end() || lexicon_it->second.empty()) {
-        message += ": lyric \"" + lyric +
-                   "\" is not in the lexicon and has no phoneme_fields entry";
-        break;
-      }
-      const std::string& pinyin = lexicon_it->second.front();
-      if (voicebank.g2p.syllables.find(pinyin) ==
-          voicebank.g2p.syllables.end()) {
-        message += ": lyric \"" + lyric + "\" maps to pinyin \"" + pinyin +
-                   "\", which is not in G2P syllables, and the lyric has no "
-                   "phoneme_fields entry";
-        break;
-      }
+    const auto specs_it = request.phoneme_specs.find(note.id);
+    if (specs_it == request.phoneme_specs.end()) {
+      return fail("missing phoneme_specs for note \"" + note.id +
+                  "\"; frontends must perform G2P and provide phoneme specs "
+                  "for every lyric note");
     }
-    return fail(message);
+    spec_table[note.id] = specs_it->second;
   }
 
   std::vector<PitchNote> pitch_notes;
@@ -735,7 +712,7 @@ std::optional<SynthesisResult> synthesize(
   auto mix = render_voice(request,
                           voicebank,
                           score_notes,
-                          *spec_table,
+                          spec_table,
                           stage_records,
                           total,
                           pitch,

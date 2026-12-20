@@ -2,7 +2,10 @@
 
 The backend accepts its own engine-facing request format and never reads
 `.dsc` project files. Project parsing belongs to `SuperCharm-Frontend`, which
-converts a project into `supercharm-synthesis-request-v1`.
+converts a project into `supercharm-synthesis-request-v1`. Frontends also own
+lyric-to-phoneme conversion (G2P) and syllable stage template expansion: the
+request carries the resulting phoneme specs and baked stages, and the backend
+does not read G2P, lexicon, or stage-template files.
 
 ## Transport
 
@@ -99,8 +102,23 @@ produced by any frontend or tool.
   "clear_consonant_gain": 1.0,
   "following_transitions": {},
   "core_continuations": {},
-  "baked_stages": null,
-  "phoneme_fields": null
+  "baked_stages": {
+    "n0": {
+      "core": [
+        {
+          "start_key": "a",
+          "end_key": "a",
+          "type": "普通声带音",
+          "duration": 1000
+        }
+      ]
+    }
+  },
+  "phoneme_specs": {
+    "n0": [
+      { "sym": "a", "role": "N", "natural": 0.1, "stretch": 1.0 }
+    ]
+  }
 }
 ```
 
@@ -109,10 +127,12 @@ produced by any frontend or tool.
 - `voicebank`: optional bank name from `--voicebank-manifest`; omitted selects
   the first bank. Single-bank launches use the name `default`.
 - `notes`: required array. Each object needs `start_seconds` and
-  `end_seconds`; `lyric` may be empty for rest/gap entries. `id` defaults to
-  `n<index>`, `midi` defaults to `60`. Optional fields: `early_end_seconds`,
-  `attack_seconds`, `release_seconds`, `put_clear_in_previous_note`,
-  `coda_stage`. Ids of lyric-bearing notes must be non-empty and unique.
+  `end_seconds`; `lyric` may be empty for rest/gap entries and is otherwise an
+  opaque label (used for note identification/tie grouping, never converted to
+  phonemes by the backend). `id` defaults to `n<index>`, `midi` defaults to
+  `60`. Optional fields: `early_end_seconds`, `attack_seconds`,
+  `release_seconds`, `put_clear_in_previous_note`, `coda_stage`. Ids of
+  lyric-bearing notes must be non-empty and unique.
 - `pitch_notes`: optional array overriding the pitch track; if omitted, pitch
   notes are derived from `notes`. Each entry needs `end_seconds >
   start_seconds`.
@@ -138,10 +158,10 @@ produced by any frontend or tool.
   optional `sine_ratio` in `[0, 1]`.
 - `following_transitions` and `core_continuations`: optional per-note engine
   controls keyed by note id.
-- `baked_stages`: optional object keyed by note id for frontends that already
-  expanded a note into acoustic stages. When present, every note with a lyric
-  must have a `"core"` array; each segment requires `"start_key"`, `"end_key"`,
-  `"type"`, and `"duration"` (geometry units) and may include
+- `baked_stages`: required object keyed by note id. Every note with a lyric
+  must have a non-empty `"core"` array (frontends expand the syllable stage
+  template before sending the request). Each segment requires `"start_key"`,
+  `"end_key"`, `"type"`, and `"duration"` (geometry units) and may include
   `"clear_duration"`, `"pre_voiced_duration"`, `"continues"`, `"to_continue"`,
   `"start_control_time"`, `"start_control_freq"`, `"end_control_time"`,
   `"end_control_freq"`, `"start_influencer"`, `"start_influence"`,
@@ -149,10 +169,11 @@ produced by any frontend or tool.
   `{"x", "y", "left_dx", "left_dy", "right_dx", "right_dy"}` anchors).
   For baked notes the engine derives the nucleus span count from the number of
   `普通声带音` segments.
-- `phoneme_fields`: optional object keyed by lyric with `"onset"`,
-  `"nucleus"`, `"coda"`, `"left_aux"`, and `"right_aux"` strings. It lets a
-  frontend supply phonemes for lyrics that are absent from the voicebank
-  lexicon/G2P tables.
+- `phoneme_specs`: required object keyed by note id. Each value is an array of
+  `{"sym", "role", "natural"?, "stretch"?}` entries, where `role` is `"O"`
+  (onset), `"N"` (nucleus), or `"C"` (coda), and `natural`/`stretch` are
+  optional finite phoneme duration weights. Frontends perform G2P/pronunciation
+  lookup and provide specs for every lyric-bearing note.
 - All `*_seconds` fields (`start_seconds`, `end_seconds`, transition, attack,
   release, early-end, and technique times) are in seconds.
 - `total_seconds`: optional non-negative length; `0` derives the length from

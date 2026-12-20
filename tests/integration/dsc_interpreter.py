@@ -6,6 +6,7 @@ needed by regression tests into supercharm-synthesis-request-v1 requests.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import math
@@ -17,6 +18,167 @@ SAMPLE_RATE = 16000
 DEFAULT_BPM = 120.0
 DEFAULT_EDGE_SECONDS = 0.09375
 FALLBACK_TIMBRE_KEY = "__fallback_timbre__"
+FRONTEND_FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "frontend"
+
+# Fallback phoneme symbols not present in the voicebank G2P tables
+# (offline-engine.js:3620-3621).
+IPA_EXTRA_SYMBOLS = [
+    "ʋ",
+    "ɔ",
+    "w",
+    "j",
+    "ɹ",
+    "ɪ",
+    "ʊ",
+    "ɐ",
+    "ʌ",
+    "ɒ",
+    "ɵ",
+    "ɘ",
+    "ɚ",
+    "ɝ",
+    "ɶ",
+    "œ",
+    "ø",
+    "ʉ",
+    "æ",
+    "ɜ",
+    "ɨ",
+    "ɯ",
+    "ᵭ",
+    "Ȝ",
+    "ɀ",
+    "ɫ",
+    "ռ",
+]
+
+_FRONTEND_DATA: dict[str, Any] | None = None
+
+
+def _frontend_data() -> dict[str, Any]:
+    """Load frontend-side G2P data used by the test interpreter."""
+    global _FRONTEND_DATA
+    if _FRONTEND_DATA is None:
+        g2p = json.loads(
+            (FRONTEND_FIXTURES_DIR / "mandarin-g2p.json").read_text(encoding="utf-8")
+        )
+        with gzip.open(
+            FRONTEND_FIXTURES_DIR / "mandarin-lexicon.json.gz",
+            "rt",
+            encoding="utf-8",
+        ) as handle:
+            lexicon = json.load(handle)
+        alphabet = list(g2p.get("symbolNatural", {}).keys())
+        for symbol in IPA_EXTRA_SYMBOLS:
+            if symbol not in alphabet:
+                alphabet.append(symbol)
+        alphabet = sorted(alphabet, key=len, reverse=True)
+        _FRONTEND_DATA = {
+            "g2p": g2p,
+            "lexicon": lexicon,
+            "symbol_natural": g2p.get("symbolNatural", {}),
+            "symbol_stretch": g2p.get("symbolStretch", {}),
+            "alphabet": alphabet,
+        }
+    return _FRONTEND_DATA
+
+
+def _split_ipa_symbols(text: str, alphabet: list[str]) -> list[str]:
+    result: list[str] = []
+    index = 0
+    while index < len(text):
+        for symbol in alphabet:
+            if symbol and text.startswith(symbol, index):
+                result.append(symbol)
+                index += len(symbol)
+                break
+        else:
+            result.append(text[index])
+            index += 1
+    return result
+
+
+def _specs_from_phoneme_fields(
+    fields: dict[str, str], data: dict[str, Any]
+) -> list[dict[str, Any]]:
+    symbol_natural = data["symbol_natural"]
+    symbol_stretch = data["symbol_stretch"]
+    alphabet = data["alphabet"]
+
+    def natural(symbol: str, default: float) -> float:
+        return float(symbol_natural.get(symbol, default))
+
+    def stretch(symbol: str, default: float) -> float:
+        return float(symbol_stretch.get(symbol, default))
+
+    specs: list[dict[str, Any]] = []
+    onset = (fields.get("onset") or "").strip() or (
+        fields.get("left_aux") or ""
+    ).strip()
+    if onset:
+        specs.append(
+            {
+                "sym": onset,
+                "role": "O",
+                "natural": natural(onset, 0.07),
+                "stretch": stretch(onset, 0.0),
+            }
+        )
+    for symbol in _split_ipa_symbols(fields.get("nucleus") or "", alphabet):
+        specs.append(
+            {
+                "sym": symbol,
+                "role": "N",
+                "natural": natural(symbol, 0.1),
+                "stretch": stretch(symbol, 1.0),
+            }
+        )
+    coda = (fields.get("coda") or "").strip() + (fields.get("right_aux") or "").strip()
+    if coda:
+        coda_symbols = _split_ipa_symbols(coda, alphabet)
+        specs.append(
+            {
+                "sym": coda,
+                "role": "C",
+                "natural": sum(natural(symbol, 0.07) for symbol in coda_symbols),
+                "stretch": max(stretch(symbol, 0.0) for symbol in coda_symbols),
+            }
+        )
+    return specs
+
+
+def _phoneme_specs_for_note(
+    lyric: str, fields: dict[str, str], data: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Automatic lexicon/G2P specs first, phoneme fields as fallback.
+
+    This mirrors the frontend algorithm moved out of the backend: the backend
+    only receives the resulting phoneme specs.
+    """
+    g2p = data["g2p"]
+    lexicon = data["lexicon"]
+    pinyins = lexicon.get(lyric)
+    if isinstance(pinyins, list) and pinyins:
+        syllable = g2p.get("syllables", {}).get(pinyins[0])
+        if isinstance(syllable, dict):
+            specs: list[dict[str, Any]] = []
+            syms = syllable.get("syms") or []
+            roles = syllable.get("roles") or []
+            for index, symbol in enumerate(syms):
+                role_name = roles[index] if index < len(roles) else None
+                role = {"Onset": "O", "Nucleus": "N", "Coda": "C"}.get(role_name)
+                if role is None:
+                    continue
+                spec: dict[str, Any] = {"sym": str(symbol), "role": role}
+                symbol_natural = data["symbol_natural"]
+                symbol_stretch = data["symbol_stretch"]
+                if symbol in symbol_natural:
+                    spec["natural"] = float(symbol_natural[symbol])
+                if symbol in symbol_stretch:
+                    spec["stretch"] = float(symbol_stretch[symbol])
+                specs.append(spec)
+            return specs
+    return _specs_from_phoneme_fields(fields, data)
 
 
 @dataclass
@@ -254,10 +416,11 @@ def _row_notes(
     following: dict[str, Any] = {}
     core_continuations: dict[str, Any] = {}
     baked_stages: dict[str, Any] = {}
-    phoneme_fields: dict[str, Any] = {}
+    phoneme_specs: dict[str, Any] = {}
     notes = row.get("音符")
     if not isinstance(notes, list):
-        return notes_out, following, core_continuations, baked_stages, phoneme_fields
+        return notes_out, following, core_continuations, baked_stages, phoneme_specs
+    frontend_data = _frontend_data()
     put_clear = _truthy(row.get("当前音节开始的清擦音放在前面的音节"))
     cursor = 0.0
     for note_index, note in enumerate(notes):
@@ -298,16 +461,14 @@ def _row_notes(
         if early_end_seconds > 0.0:
             parsed_note["early_end_seconds"] = early_end_seconds
         notes_out.append(parsed_note)
-        phoneme_fields.setdefault(
-            lyric,
-            {
-                "onset": str(syllable.get("左核心辅音") or ""),
-                "nucleus": str(syllable.get("核心元音") or ""),
-                "coda": str(syllable.get("右核心辅音") or ""),
-                "left_aux": str(syllable.get("左附属辅音") or ""),
-                "right_aux": str(syllable.get("右附属辅音") or ""),
-            },
-        )
+        fields = {
+            "onset": str(syllable.get("左核心辅音") or ""),
+            "nucleus": str(syllable.get("核心元音") or ""),
+            "coda": str(syllable.get("右核心辅音") or ""),
+            "left_aux": str(syllable.get("左附属辅音") or ""),
+            "right_aux": str(syllable.get("右附属辅音") or ""),
+        }
+        phoneme_specs[note_id] = _phoneme_specs_for_note(lyric, fields, frontend_data)
 
         detail = syllable.get("发音详细参数")
         if isinstance(detail, dict):
@@ -350,7 +511,7 @@ def _row_notes(
         following,
         core_continuations,
         baked_stages,
-        phoneme_fields,
+        phoneme_specs,
     )
 
 
@@ -521,7 +682,7 @@ def interpret_project(
             following,
             core,
             baked_stages,
-            phoneme_fields,
+            phoneme_specs,
         ) = _row_notes(info["index"], start_seconds, row, info["beat_seconds"])
         if not row_notes:
             continue
@@ -547,7 +708,7 @@ def interpret_project(
                 "following_transitions": {},
                 "core_continuations": {},
                 "baked_stages": {},
-                "phoneme_fields": {},
+                "phoneme_specs": {},
                 "end_seconds": row_end_seconds,
             }
             lanes.append(lane)
@@ -556,7 +717,7 @@ def interpret_project(
         lane["following_transitions"].update(following)
         lane["core_continuations"].update(core)
         lane["baked_stages"].update(baked_stages)
-        lane["phoneme_fields"].update(phoneme_fields)
+        lane["phoneme_specs"].update(phoneme_specs)
         lane["end_seconds"] = max(lane["end_seconds"], row_end_seconds)
     requests: list[dict[str, Any]] = []
     for lane in lanes:
@@ -575,7 +736,7 @@ def interpret_project(
                 "following_transitions": lane["following_transitions"],
                 "core_continuations": lane["core_continuations"],
                 "baked_stages": lane["baked_stages"],
-                "phoneme_fields": lane["phoneme_fields"],
+                "phoneme_specs": lane["phoneme_specs"],
             }
         )
     return ProjectPlan(

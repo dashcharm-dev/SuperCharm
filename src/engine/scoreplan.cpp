@@ -26,34 +26,6 @@ bool isSpanOnsetType(const std::string& t) {
          t == "_9548" || t == "_9549";
 }
 
-// g2p
-// 符号表里没有的音素（offline-engine.js:3620-3621，供按角色定自然时长的兜底分类）
-const char* IPA_EXTRA_SYMBOLS[] = {
-    "ʋ", "ɔ", "w", "j", "ɹ", "ɪ", "ʊ", "ɐ", "ʌ", "ɒ", "ɵ", "ɘ", "ɚ", "ɝ",
-    "ɶ", "œ", "ø", "ʉ", "æ", "ɜ", "ɨ", "ɯ", "ᵭ", "Ȝ", "ɀ", "ɫ", "ռ",
-};
-
-// JS String.prototype.trim()（域收敛：ASCII 空白）
-std::string jsTrim(const std::string& s) {
-  size_t b = 0, e = s.size();
-  while (b < e && static_cast<unsigned char>(s[b]) <= ' ') b++;
-  while (e > b && static_cast<unsigned char>(s[e - 1]) <= ' ') e--;
-  return s.substr(b, e - b);
-}
-
-// UTF-8 code point 数（= JS UTF-16 code unit 数，域内全 BMP）
-size_t cpLen(const std::string& s) {
-  size_t n = 0;
-  for (unsigned char c : s)
-    if ((c & 0xC0) != 0x80) n++;
-  return n;
-}
-
-// JS s.startsWith(sym, i)（BMP 域：UTF-8 字节前缀匹配）
-bool startsAt(const std::string& s, const std::string& sym, size_t byteIdx) {
-  return s.compare(byteIdx, sym.size(), sym) == 0;
-}
-
 bool containsAny(const std::string& s,
                  std::initializer_list<const char*> subs) {
   for (const char* k : subs)
@@ -148,172 +120,6 @@ std::map<std::string, std::vector<double>> onsetCfRatios(
             ? *r.cfGeo
             : 0.0;
     out[r.note].push_back(g > 0 && c > g ? c / g : 1.0);
-  }
-  return out;
-}
-
-std::optional<std::vector<SpecEntry>> createAutomaticSpecs(
-    const std::string& lyric, const G2p& g2p, const Lexicon& lexicon) {
-  const auto lIt = lexicon.find(lyric);
-  if (lIt == lexicon.end() || lIt->second.empty())
-    return std::nullopt;  // throw 'Lexicon has no pinyin'
-  const std::string& pinyin = lIt->second[0];
-  const auto sIt = g2p.syllables.find(pinyin);
-  if (sIt == g2p.syllables.end())
-    return std::nullopt;  // throw 'g2p has no entry'
-  const G2pSyllable& syl = sIt->second;
-  std::vector<SpecEntry> out;
-  out.reserve(syl.syms.size());
-  for (size_t i = 0; i < syl.syms.size(); i++) {
-    SpecEntry e;
-    e.sym = syl.syms[i];
-    e.roleName = i < syl.roles.size()
-                     ? syl.roles[i]
-                     : std::optional<std::string>(std::nullopt);
-    // SPEC_ROLE_CODE = { Onset:'O', Nucleus:'N', Coda:'C' }（缺 → undefined）
-    if (e.roleName.has_value()) {
-      if (*e.roleName == "Onset")
-        e.role = std::string("O");
-      else if (*e.roleName == "Nucleus")
-        e.role = std::string("N");
-      else if (*e.roleName == "Coda")
-        e.role = std::string("C");
-    }
-    const auto nIt = g2p.symbolNatural.find(e.sym);
-    if (nIt != g2p.symbolNatural.end()) e.natural = nIt->second;
-    const auto xIt = g2p.symbolStretch.find(e.sym);
-    if (xIt != g2p.symbolStretch.end()) e.stretch = xIt->second;
-    out.push_back(std::move(e));
-  }
-  return out;
-}
-
-std::optional<std::map<std::string, std::vector<SpecEntry>>> buildSpecTable(
-    const std::vector<std::string>& lyrics,
-    const G2p& g2p,
-    const Lexicon& lexicon,
-    const std::map<std::string, PhonemeFields>* fieldByLyric) {
-  std::map<std::string, std::vector<SpecEntry>> out;
-  std::vector<std::string> uniq;  // new Set(lyrics)：去重保序
-  for (const std::string& ly : lyrics) {
-    if (std::find(uniq.begin(), uniq.end(), ly) == uniq.end())
-      uniq.push_back(ly);
-  }
-  for (const std::string& ly : uniq) {
-    auto specs = createAutomaticSpecs(ly, g2p, lexicon);
-    if (specs.has_value()) {
-      out[ly] = std::move(*specs);
-      continue;
-    }
-    const PhonemeFields* f = nullptr;
-    if (fieldByLyric) {
-      auto fIt = fieldByLyric->find(ly);
-      if (fIt != fieldByLyric->end()) f = &fIt->second;
-    }
-    if (!f) return std::nullopt;  // throw e（无 field 覆盖）
-    out[ly] = specFromPhonemeFields(*f, g2p);
-  }
-  return out;
-}
-
-std::vector<std::string> splitIpaSymbols(const std::optional<std::string>& str,
-                                         const G2p& g2p) {
-  const std::string s =
-      str.has_value() ? *str : std::string();  // String(str || '')
-  std::vector<std::string> alphabet;
-  for (const auto& kv : g2p.symbolNatural) alphabet.push_back(kv.first);
-  for (const char* extra : IPA_EXTRA_SYMBOLS) {
-    const std::string k(extra);
-    if (std::find(alphabet.begin(), alphabet.end(), k) == alphabet.end())
-      alphabet.push_back(k);
-  }
-  // 稳定排序：按长度降序（JS Array.sort 稳定）
-  std::stable_sort(alphabet.begin(),
-                   alphabet.end(),
-                   [](const std::string& a, const std::string& b) {
-                     return cpLen(b) < cpLen(a);
-                   });
-  std::vector<std::string> out;
-  size_t i = 0;
-  while (i < s.size()) {
-    std::string hit;
-    for (const std::string& sym : alphabet) {
-      if (sym.empty()) continue;
-      if (startsAt(s, sym, i)) {
-        hit = sym;
-        break;
-      }
-    }
-    if (!hit.empty()) {
-      out.push_back(hit);
-      i += hit.size();
-    } else {
-      // s[i]：取当前位置一个 code point（BMP 域 = 一个 UTF-16 code unit）
-      size_t len = 1;
-      const unsigned char c = static_cast<unsigned char>(s[i]);
-      if ((c & 0xE0) == 0xC0)
-        len = 2;
-      else if ((c & 0xF0) == 0xE0)
-        len = 3;
-      else if ((c & 0xF8) == 0xF0)
-        len = 4;
-      out.push_back(s.substr(i, len));
-      i += len;
-    }
-  }
-  return out;
-}
-
-std::vector<SpecEntry> specFromPhonemeFields(const PhonemeFields& f,
-                                             const G2p& g2p) {
-  auto nat = [&](const std::string& sym, double dflt) {
-    auto it = g2p.symbolNatural.find(sym);
-    return it != g2p.symbolNatural.end()
-               ? it->second
-               : dflt;  // S[sym] != null ? S[sym] : dflt
-  };
-  auto str = [&](const std::string& sym, double dflt) {
-    auto it = g2p.symbolStretch.find(sym);
-    return it != g2p.symbolStretch.end() ? it->second : dflt;
-  };
-  std::vector<SpecEntry> out;
-  // onset = trim(f.o) || trim(f.la)
-  std::string onset = jsTrim(f.o.has_value() ? *f.o : std::string());
-  if (onset.empty()) onset = jsTrim(f.la.has_value() ? *f.la : std::string());
-  if (!onset.empty()) {
-    SpecEntry e;
-    e.sym = onset;
-    e.roleName = std::string("Onset");
-    e.role = std::string("O");
-    e.natural = nat(onset, 0.07);
-    e.stretch = str(onset, 0.0);
-    out.push_back(std::move(e));
-  }
-  for (const std::string& sym : splitIpaSymbols(f.nuc, g2p)) {
-    SpecEntry e;
-    e.sym = sym;
-    e.roleName = std::string("Nucleus");
-    e.role = std::string("N");
-    e.natural = nat(sym, 0.1);
-    e.stretch = str(sym, 1.0);
-    out.push_back(std::move(e));
-  }
-  // coda = trim(f.c) + trim(f.ra)（filter(Boolean) 后 join）
-  const std::string coda = jsTrim(f.c.has_value() ? *f.c : std::string()) +
-                           jsTrim(f.ra.has_value() ? *f.ra : std::string());
-  if (!coda.empty()) {
-    double natural = 0, stretch = 0;
-    for (const std::string& sym : splitIpaSymbols(coda, g2p)) {
-      natural += nat(sym, 0.07);
-      stretch = std::fmax(stretch, str(sym, 0.0));
-    }
-    SpecEntry e;
-    e.sym = coda;
-    e.roleName = std::string("Coda");
-    e.role = std::string("C");
-    e.natural = natural;
-    e.stretch = stretch;
-    out.push_back(std::move(e));
   }
   return out;
 }
@@ -454,8 +260,9 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
                           : 100;
   std::vector<PhonemeSpan> out;
 
-  auto specOf = [&](const std::string& lyric) -> const std::vector<SpecEntry>* {
-    auto it = specTable.find(lyric);
+  auto specOf =
+      [&](const std::string& note_id) -> const std::vector<SpecEntry>* {
+    auto it = specTable.find(note_id);
     return it != specTable.end() ? &it->second : nullptr;
   };
   auto findRole = [](const std::vector<SpecEntry>& specs,
@@ -472,7 +279,7 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
     const NoteIn& n = notes[k];
     const double noteStart = n.startSeconds, noteEnd = n.endSeconds;
     const double noteDur = noteEnd - noteStart;
-    const std::vector<SpecEntry>* specsP = specOf(n.lyric);
+    const std::vector<SpecEntry>* specsP = specOf(n.id);
     const std::vector<SpecEntry> emptySpecs;
     const std::vector<SpecEntry>& specs = specsP ? *specsP : emptySpecs;
     const SpecEntry* onsetSpec = findRole(specs, "O");
@@ -483,7 +290,7 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
     const NoteIn* next = k + 1 < notes.size() ? &notes[k + 1] : nullptr;
     double nextOnsetNat = 0;
     if (next) {
-      const std::vector<SpecEntry>* nSpecs = specOf(next->lyric);
+      const std::vector<SpecEntry>* nSpecs = specOf(next->id);
       const SpecEntry* on = nSpecs ? findRole(*nSpecs, "O") : nullptr;
       // (find(...) || {natural: 0}).natural：无 O → 0；有 O 但 natural 缺 →
       // undefined

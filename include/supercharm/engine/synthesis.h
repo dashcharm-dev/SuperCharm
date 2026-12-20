@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "supercharm/engine/assets.h"
+#include "supercharm/engine/expand.h"
 #include "supercharm/engine/render.h"
+#include "supercharm/engine/scoreplan.h"
 #include "supercharm/engine/spectral_parameters.h"
 #include "supercharm/engine/timbre_curves.h"
 #include "supercharm/engine/timbre_model.h"
@@ -95,7 +97,9 @@ struct SynthesisRequest {
   std::map<std::string, FollowingTransitionParams> following_transitions;
   std::map<std::string, CoreContinuationParams> core_continuations;
   BakedMap baked_stages;
-  std::map<std::string, PhonemeFields> phoneme_fields;
+  // Phoneme specs keyed by note id (frontends perform G2P and template
+  // expansion before sending a request).
+  std::map<std::string, std::vector<SpecEntry>> phoneme_specs;
 };
 
 struct SynthesisResult {

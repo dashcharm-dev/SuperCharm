@@ -1,4 +1,4 @@
-// engine/expand.cpp —— ④b 第 7d 批（逐行对齐 offline-engine.js
+// engine/expand.cpp —— baked-stage 装配（逐行对齐 offline-engine.js
 // 3666-3961；默认路径固化）
 #include "supercharm/engine/expand.h"
 
@@ -37,45 +37,6 @@ bool isClearType(const std::string& t) {
 double numOr0(double v) { return (std::isnan(v) || v == 0) ? 0.0 : v; }
 
 }  // namespace
-
-std::optional<std::vector<ExpandStage>> expandSyllableStages(
-    const std::string& lyric,
-    const StageTemplates* templates,
-    const ExpandLexicon& lexicon) {
-  const auto lIt = lexicon.find(lyric);
-  if (lIt == lexicon.end() || lIt->second.empty())
-    return std::nullopt;  // throw: Lexicon has no pinyin
-  const std::string& pinyin = lIt->second[0];
-  if (!templates) return std::nullopt;
-  const auto tIt = templates->find(pinyin);
-  if (tIt == templates->end()) return std::nullopt;  // throw: No stage template
-  std::vector<ExpandStage> out;
-  out.reserve(tIt->second.stages.size());
-  for (const ExpandStage& s : tIt->second.stages) {
-    ExpandStage o = s;
-    o.volumeEnvelope = s.vol;  // s.vol || null（optional 直接透传）
-    o.continuesFromLeft = s.cfl;
-    o.continuesToRight = s.ctr;
-    o.kind = 0;
-    out.push_back(std::move(o));
-  }
-  return out;
-}
-
-std::optional<std::vector<ExpandStage>> expandNoteStages(
-    const std::vector<ExpandNoteIn>& notes,
-    const StageTemplates& templates,
-    const ExpandLexicon& lexicon,
-    const FtFlags& ftFlags) {
-  std::vector<PerNoteIn> perNote;
-  perNote.reserve(notes.size());
-  for (const auto& n : notes) {
-    auto st = expandSyllableStages(n.lyric, &templates, lexicon);
-    if (!st.has_value()) return std::nullopt;
-    perNote.push_back({n, std::move(*st)});
-  }
-  return assembleNoteStages(perNote, ftFlags);
-}
 
 std::optional<std::vector<ExpandStage>> expandNoteStagesFromBaked(
     const std::vector<ExpandNoteIn>& notes,

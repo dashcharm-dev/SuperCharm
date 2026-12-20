@@ -4,6 +4,7 @@
 
 #include "supercharm/engine/assets.h"
 #include "supercharm/engine/synthesis.h"
+#include "supercharm/engine/synthesis_json.h"
 #include "supercharm/engine/timbre_model.h"
 
 namespace {
@@ -70,10 +71,7 @@ TEST(SynthesisRequestValidationTest, RejectsNonPositivePitchNote) {
       << error;
 }
 
-TEST(SynthesisRequestValidationTest, ReportsMissingPhonemeEntry) {
-  supercharm::engine::SynthesisRequest request;
-  request.total_seconds = 1.0;
-  request.notes.push_back(make_note("n0", "啊"));
+supercharm::engine::BakedNote make_baked_note() {
   supercharm::engine::BakedNote baked;
   supercharm::engine::BakedSeg segment;
   segment.startKey = "a";
@@ -85,11 +83,74 @@ TEST(SynthesisRequestValidationTest, ReportsMissingPhonemeEntry) {
   segment.hasStageType = true;
   segment.hasGeo = true;
   baked.core.push_back(segment);
-  request.baked_stages["n0"] = baked;
+  return baked;
+}
+
+TEST(SynthesisRequestValidationTest, ReportsMissingBakedStages) {
+  supercharm::engine::SynthesisRequest request;
+  request.total_seconds = 1.0;
+  request.notes.push_back(make_note("n0", "啊"));
   const std::string error = validate(request);
-  EXPECT_NE(error.find("lyric \"啊\" is not in the lexicon"), std::string::npos)
+  EXPECT_NE(error.find("missing baked_stages"), std::string::npos) << error;
+  EXPECT_NE(error.find("frontends must expand"), std::string::npos) << error;
+}
+
+TEST(SynthesisRequestValidationTest, ReportsMissingPhonemeSpecs) {
+  supercharm::engine::SynthesisRequest request;
+  request.total_seconds = 1.0;
+  request.notes.push_back(make_note("n0", "啊"));
+  request.baked_stages["n0"] = make_baked_note();
+  const std::string error = validate(request);
+  EXPECT_NE(error.find("missing phoneme_specs for note \"n0\""),
+            std::string::npos)
       << error;
-  EXPECT_NE(error.find("phoneme_fields"), std::string::npos) << error;
+}
+
+TEST(SynthesisRequestParsingTest, ParsesPhonemeSpecsPerNote) {
+  const std::string json = R"json({
+    "format": "supercharm-synthesis-request-v1",
+    "notes": [
+      {"id": "n0", "lyric": "啊", "start_seconds": 0.0, "end_seconds": 0.5}
+    ],
+    "phoneme_specs": {
+      "n0": [
+        {"sym": "ʔ", "role": "O", "natural": 0.07, "stretch": 0.0},
+        {"sym": "a", "role": "N"},
+        {"sym": "ŋ", "role": "C", "natural": 0.07, "stretch": 0.0}
+      ]
+    }
+  })json";
+  std::string error;
+  const auto request =
+      supercharm::engine::parse_synthesis_request_json(json, &error);
+  ASSERT_TRUE(request.has_value()) << error;
+  ASSERT_EQ(request->phoneme_specs.size(), 1u);
+  const auto& specs = request->phoneme_specs.at("n0");
+  ASSERT_EQ(specs.size(), 3u);
+  EXPECT_EQ(specs[0].sym, "ʔ");
+  EXPECT_EQ(specs[0].role.value_or(""), "O");
+  EXPECT_DOUBLE_EQ(specs[0].natural.value_or(-1.0), 0.07);
+  EXPECT_FALSE(specs[1].natural.has_value());
+  EXPECT_FALSE(specs[1].stretch.has_value());
+  EXPECT_EQ(specs[2].role.value_or(""), "C");
+}
+
+TEST(SynthesisRequestParsingTest, RejectsUnknownPhonemeRole) {
+  const std::string json = R"json({
+    "format": "supercharm-synthesis-request-v1",
+    "notes": [
+      {"id": "n0", "lyric": "啊", "start_seconds": 0.0, "end_seconds": 0.5}
+    ],
+    "phoneme_specs": {
+      "n0": [{"sym": "a", "role": "X"}]
+    }
+  })json";
+  std::string error;
+  const auto request =
+      supercharm::engine::parse_synthesis_request_json(json, &error);
+  EXPECT_FALSE(request.has_value());
+  EXPECT_NE(error.find("expected \"O\", \"N\", or \"C\""), std::string::npos)
+      << error;
 }
 
 }  // namespace

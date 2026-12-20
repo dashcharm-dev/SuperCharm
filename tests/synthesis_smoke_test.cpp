@@ -24,27 +24,6 @@ int main(int argc, char** argv) {
       std::cerr << "failed to load voicebank assets from " << argv[1] << "\n";
       return 1;
     }
-    std::string lyric;
-    std::string pinyin;
-    for (const auto& entry : voicebank->lexicon) {
-      for (const auto& candidate : entry.second) {
-        if (voicebank->templates.find(candidate) !=
-            voicebank->templates.end()) {
-          lyric = entry.first;
-          pinyin = candidate;
-          break;
-        }
-      }
-      if (!lyric.empty()) {
-        break;
-      }
-    }
-    if (lyric.empty()) {
-      std::cerr
-          << "no lyric with a matching stage template found in voicebank\n";
-      return 1;
-    }
-
     std::ifstream timbre_stream(argv[2], std::ios::binary);
     if (!timbre_stream) {
       std::cerr << "failed to open timbre JSON " << argv[2] << "\n";
@@ -69,7 +48,7 @@ int main(int argc, char** argv) {
     request.vocal_timbre = std::move(*timbre);
     supercharm::engine::SynthNote note;
     note.id = "n0";
-    note.lyric = lyric;
+    note.lyric = "a";
     note.midi = 60.0;
     note.start_seconds = 0.05;
     note.end_seconds = 0.55;
@@ -77,6 +56,26 @@ int main(int argc, char** argv) {
     note.transition_right_seconds = 0.04;
     request.notes.push_back(note);
     request.total_seconds = 0.7;
+
+    supercharm::engine::BakedNote baked;
+    supercharm::engine::BakedSeg segment;
+    segment.startKey = "a";
+    segment.endKey = "a";
+    segment.stageType = "普通声带音";
+    segment.geo = 1000.0;
+    segment.hasStartKey = true;
+    segment.hasEndKey = true;
+    segment.hasStageType = true;
+    segment.hasGeo = true;
+    baked.core.push_back(segment);
+    request.baked_stages["n0"] = baked;
+
+    supercharm::engine::SpecEntry spec;
+    spec.sym = "a";
+    spec.role = std::string("N");
+    spec.natural = 0.1;
+    spec.stretch = 1.0;
+    request.phoneme_specs["n0"] = {spec};
 
     auto result = supercharm::engine::synthesize(
         request, *voicebank, nullptr, fricative_model, &error);
@@ -92,8 +91,7 @@ int main(int argc, char** argv) {
       }
       energy += value * value;
     }
-    std::cout << "lyric=" << lyric << " pinyin=" << pinyin
-              << " samples=" << result->samples.size()
+    std::cout << "samples=" << result->samples.size()
               << " stages=" << result->stages << " notes=" << result->notes
               << " peak=" << result->peak << " nonzero=" << nonzero
               << " rms=" << std::sqrt(energy / result->samples.size()) << "\n";

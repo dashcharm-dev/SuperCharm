@@ -1,16 +1,13 @@
-// engine/scoreplan.h —— ④b 第 7a 批：buildScorePlan
-// 的直接依赖（offline-engine.js 3300-3358 / 3562-3665）
+// engine/scoreplan.h —— buildScorePlan 的直接依赖（offline-engine.js
+// 3300-3358 / 3562-3665）
 //
 // onset 族：stageSpanKind / isVoicedOnsetType / SPAN_ONSET_TYPES /
-// onsetSubGeometries / onsetCfRatios spec 族：SPEC_ROLE_CODE /
-// createAutomaticSpecs / buildSpecTable / splitIpaSymbols /
-// specFromPhonemeFields
+// onsetSubGeometries / onsetCfRatios
+// spec 族：SpecEntry（由请求中的 phoneme_specs 直接提供，后端不做 G2P）
 //
 // 默认路径固化：VOICED_ONSET_SPAN=true（env '0' 才关）。
-// ★JS undefined 语义：r.geo / g2p.symbolNatural[sym] / syl.roles[i] 缺失 →
-// std::optional（输出 null，
-//   对拍按 undefined==null 归一）；lexicon/g2p 缺项 → JS throw →
-//   std::nullopt（adapter 输出 {__err}）。
+// ★JS undefined 语义：r.geo / spec.natural / spec.stretch 缺失 →
+// std::optional（输出 null，对拍按 undefined==null 归一）。
 #pragma once
 #include <functional>
 #include <map>
@@ -49,54 +46,10 @@ std::map<std::string, std::vector<double>> onsetCfRatios(
 // ---------- spec 族 ----------
 struct SpecEntry {
   std::string sym;
-  std::optional<std::string>
-      roleName;  // 'Onset'|'Nucleus'|'Coda'（syl.roles[i] 可能缺）
-  std::optional<std::string> role;  // 'O'|'N'|'C'（SPEC_ROLE_CODE[roleName]）
-  std::optional<double> natural;  // g2p.symbolNatural[sym]（缺 → undefined）
-  std::optional<double> stretch;
+  std::optional<std::string> role;  // "O" | "N" | "C"
+  std::optional<double> natural;    // missing = undefined
+  std::optional<double> stretch;    // missing = undefined
 };
-
-struct G2pSyllable {
-  std::vector<std::string> syms;
-  std::vector<std::optional<std::string>>
-      roles;  // 与 syms 同长（缺 → undefined）
-};
-
-struct G2p {
-  std::map<std::string, G2pSyllable>
-      syllables;  // pinyin → syllable（缺 = JS throw）
-  std::map<std::string, double> symbolNatural;
-  std::map<std::string, double> symbolStretch;
-};
-
-using Lexicon =
-    std::map<std::string, std::vector<std::string>>;  // lyric → pinyins
-
-struct PhonemeFields {  // fieldByLyric 值（row-mapper 的角色字段）
-  std::optional<std::string> o, nuc, c, la, ra;
-};
-
-// throw 语义：lexicon 无 pinyin / g2p 无 syllable → nullopt
-std::optional<std::vector<SpecEntry>> createAutomaticSpecs(
-    const std::string& lyric, const G2p& g2p, const Lexicon& lexicon);
-
-// JS try/catch：createAutomaticSpecs 失败且有 field 覆盖 →
-// specFromPhonemeFields；否则整表 throw → nullopt
-std::optional<std::map<std::string, std::vector<SpecEntry>>> buildSpecTable(
-    const std::vector<std::string>& lyrics,
-    const G2p& g2p,
-    const Lexicon& lexicon,
-    const std::map<std::string, PhonemeFields>* fieldByLyric);
-
-// 贪心最长匹配（字母表 = g2p.symbolNatural 键 +
-// IPA_EXTRA_SYMBOLS，按长度降序稳定排序）
-std::vector<std::string> splitIpaSymbols(const std::optional<std::string>& str,
-                                         const G2p& g2p);
-
-// {o,nuc,c,la,ra} → spec[]（role O/N/C；coda = c+ra 合成一段，natural 累加 /
-// stretch 取 max）
-std::vector<SpecEntry> specFromPhonemeFields(const PhonemeFields& f,
-                                             const G2p& g2p);
 
 // ---------- expander 几何族（offline-engine.js 4386-4468，EXPANDER_GEO IL
 // 字面常量）---------- 未知 stageType → null（std::nullopt）

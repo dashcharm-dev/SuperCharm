@@ -1,18 +1,15 @@
-// engine/expand.h —— ④b 第 7d 批：expand 族（offline-engine.js 3666-3961）
+// engine/expand.h —— expand 族（baked-stage 装配）
 //
-// expandSyllableStages：lyric → 模板 stage
-// 记录（volumeEnvelope/continuesFromLeft/ToRight 派生） expandNoteStages
-// ：notes × 模板 → stageRecords（assembleNoteStages 装配）
-// expandNoteStagesFromBaked：pre-expanded baked core segments →
-// stageRecords（TYPE_MAP 默认两条） assembleNoteStages  ：CODA_ZERO（默认开）+
-// 逐 note 入列 + 跨 note 过度声带音插入（FT_SAMELYRIC 默认开）
+// 前端负责把歌词转成音素并展开音节模板；后端只接收 pre-expanded baked core
+// segments（expandNoteStagesFromBaked）然后交给 assembleNoteStages：
+// CODA_ZERO（默认开）+ 逐 note 入列 + 跨 note 过度声带音插入（FT_SAMELYRIC
+// 默认开）。
 //
-// 默认路径固化（env
-// 实验开关全部取默认）：CODA_ZERO=true、ZERO_BORROW=true、BORROW_RATIO=0.5、
-//   DROP_CODA=关、FT_FIRST_CHANGE/FT_SAMEPITCH=关、FT_SAMELYRIC=开、FT_RULE=''（独立段判据）、
-//   NO_XNOTE_FT=关、XNOTE_FT_GEO/TRANSGEO=缺省（200/100）。
-// throw 语义（JS Error/TypeError → std::nullopt）：lexicon 无 pinyin / 模板无该
-// pinyin / baked core 缺失 /
+// 默认路径固化（env 实验开关全部取默认）：CODA_ZERO=true、ZERO_BORROW=true、
+//   BORROW_RATIO=0.5、DROP_CODA=关、FT_FIRST_CHANGE/FT_SAMEPITCH=关、
+//   FT_SAMELYRIC=开、FT_RULE=''（独立段判据）、NO_XNOTE_FT=关、
+//   XNOTE_FT_GEO/TRANSGEO=缺省（200/100）。
+// throw 语义（JS Error/TypeError → std::nullopt）：baked core 缺失 /
 //   next.stages 为空时取 [0].stageType 的 TypeError。
 // ★JS undefined 语义：vol 键可缺（缺 → 无 vol 键，volumeEnvelope=null）⇒
 // volKeyPresent 区分；
@@ -27,9 +24,9 @@
 
 namespace supercharm::engine {
 
-// ---------- 模板 / 烘焙 / FT 共用的 stage 记录 ----------
+// ---------- 烘焙 / FT 共用的 stage 记录 ----------
 struct ExpandStage {
-  // 模板字段（voicebank/mandarin-stage-templates.json 逐项实证，18 键）
+  // 前端展开后的 stage 字段（18 键）
   std::string key, stageType;
   double geo = 0, transGeo = 0, cfGeo = 0, preVoicedGeo = 0;
   std::string placement;  // 'Core' | 'FollowingTransition'
@@ -38,7 +35,7 @@ struct ExpandStage {
   bool cfl = false, ctr = false, ift = false;
   double sct = 0.3, ect = -0.3, scf = -0.1, ecf = 0.1;
   std::optional<std::vector<EnvAnchor>> vol;
-  // expandSyllableStages 派生
+  // 由 vol 派生
   std::optional<std::vector<EnvAnchor>> volumeEnvelope;  // = vol || null
   bool continuesFromLeft = false, continuesToRight = false;
   // baked 路径专用
@@ -59,20 +56,8 @@ struct ExpandStage {
   int kind = 0;
 };
 
-struct StageTemplate {
-  std::vector<ExpandStage> stages;
-};
-using StageTemplates = std::map<std::string, StageTemplate>;  // pinyin → 模板
-using ExpandLexicon =
-    std::map<std::string, std::vector<std::string>>;  // lyric → pinyin[]
-
-// ---------- expandSyllableStages ----------
-std::optional<std::vector<ExpandStage>> expandSyllableStages(
-    const std::string& lyric,
-    const StageTemplates* templates,
-    const ExpandLexicon& lexicon);
-
-// ---------- note 输入（expandNoteStages / assembleNoteStages 共用）----------
+// ---------- note 输入（expandNoteStagesFromBaked / assembleNoteStages
+// 共用）----------
 struct ExpandNoteIn {
   std::string id, lyric;
   bool hasMidi = false;
@@ -94,13 +79,6 @@ struct PerNoteIn {
   ExpandNoteIn note;
   std::vector<ExpandStage> stages;
 };
-
-// ---------- expandNoteStages ----------
-std::optional<std::vector<ExpandStage>> expandNoteStages(
-    const std::vector<ExpandNoteIn>& notes,
-    const StageTemplates& templates,
-    const ExpandLexicon& lexicon,
-    const FtFlags& ftFlags);
 
 // ---------- 预展开核心段（一项）----------
 struct BakedSeg {

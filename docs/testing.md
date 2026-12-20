@@ -9,16 +9,20 @@ backend entry points.
 
 - `tests/projects/`: known `.dsc` projects grouped by song or creation series
   (`卖房歌/`, `大平层/`, `美女诗仪TN是史上最美的/`, `还房贷/`).
-- `tests/fixtures/voicebank/`: voicebank fixture used by integration tests.
+- `tests/fixtures/voicebank/`: backend voicebank fixture (`tts-foundation-v1`
+  and the unfiltered clear-fricative source) used by integration tests.
+- `tests/fixtures/frontend/`: frontend-side G2P and lexicon fixture data used
+  only by the test interpreter to build `phoneme_specs`.
 - `tests/integration/dsc_interpreter.py`: test-only `.dsc` to standard-request
   converter. It handles:
   - the `.dsc` timeline and dual-singing rows (`跟随上一行一起播放`), splitting
     overlapping rows into separate lanes that the test runner mixes afterward;
   - instrumental rows (`纯音乐`), which are kept silent while preserving their
     timeline duration;
-  - baked phoneme stages (`核心发音小段数组`) and per-lyric phoneme fields, so
-    English lyrics and voicebank-missing syllables still synthesize without
-    being skipped;
+  - baked phoneme stages (`核心发音小段数组`) and per-note phoneme specs
+    (lexicon/G2P first, per-note pronunciation fields as fallback), so English
+    lyrics and voicebank-missing syllables still synthesize without being
+    skipped;
   - timbre curves, timbre filters, techniques, and the follow-up transition
     segments (`后面的音节过度发音小段`).
 - `tests/integration/daemon_integration_test.py`: resampler paths (one-shot
