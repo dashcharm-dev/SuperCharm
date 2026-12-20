@@ -17,8 +17,8 @@
 - Git
 - Ninja（推荐；未安装时可去掉 `-G Ninja`，改用系统默认生成器）
 - 可选：NVIDIA 显卡驱动与 CUDA Toolkit 12.x，或其他由 Insight7 支持的 GPU 后端
-- 可选：Python 3，用于 daemon 集成测试
-- 可选：OpenSSL，用于内置 TLS 支持
+- 可选：Python 3，用于集成测试
+- OpenSSL 1.1.1 或更高版本，用于内置 TLS（不需要 TLS 时可在配置时加 `-DSUPERCHARM_ENABLE_TLS=OFF`）
 
 ### 从源码编译
 
@@ -27,7 +27,7 @@ git clone https://github.com/dashcharm-dev/SuperCharm.git
 cd SuperCharm
 git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insight7.git third_party/Insight7
 
-# CPU 构建
+# CPU 构建（未安装 OpenSSL 时请在配置命令末尾加 -DSUPERCHARM_ENABLE_TLS=OFF）
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
 cmake --build build
 ctest --test-dir build --output-on-failure
@@ -77,3 +77,4 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 - [`docs/architecture.md`](docs/architecture.md)：后端架构、合成管线、执行调度以及客户端与 daemon 的边界说明。
 - [`docs/cli.md`](docs/cli.md)：命令行参数、resampler/daemon 用法、多声库配置与远程部署说明。
 - [`docs/editions.md`](docs/editions.md)：`main` 与 `original` 两条分支/版本的定位与差异。
+- [`docs/testing.md`](docs/testing.md)：`.dsc` 项目回归、测试脚本与本地生成 WAV 试听方法。

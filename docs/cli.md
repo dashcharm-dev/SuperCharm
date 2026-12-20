@@ -170,7 +170,8 @@ current working directory (absolute paths are recommended).
 --allow-insecure-remote
 ```
 
-A non-loopback bind without a token is rejected. Built-in TLS requires a build
-with OpenSSL (`SUPERCHARM_ENABLE_TLS=ON`, the default when OpenSSL is found).
-The frontend repository owns its own port `8694`; it is not served by
-`SuperCharm.exe`.
+A non-loopback bind without a token is rejected. Built-in TLS is enabled by
+default (`SUPERCHARM_ENABLE_TLS=ON`) and requires OpenSSL 1.1.1 or newer. Pass
+`-DSUPERCHARM_ENABLE_TLS=OFF` to build without TLS; `--version` reports whether
+TLS support is enabled. The frontend repository owns its own port `8694`; it is
+not served by `SuperCharm.exe`.

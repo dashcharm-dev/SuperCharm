@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -905,7 +906,13 @@ struct DaemonDevice {
   std::vector<std::thread> workers;
   std::unique_ptr<supercharm::engine::DeviceBatcher> batcher;
   std::atomic<int64_t> load{0};
+  std::mutex vocal_models_mutex;
+  std::map<uint64_t, std::shared_ptr<const supercharm::engine::TimbreModel>>
+      vocal_models;
+  std::deque<uint64_t> vocal_model_lru;
 };
+
+constexpr std::size_t kMaxCachedVocalModels = 2;
 
 struct DaemonState {
   CliOptions options;
@@ -1014,10 +1021,41 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
           std::string error;
           try {
             const auto& bank = state->banks[job->bank_index];
+            std::shared_ptr<const supercharm::engine::TimbreModel> vocal_model;
+            if (job->request.vocal_timbre.has_value()) {
+              const uint64_t key = supercharm::engine::timbre_curves_checksum(
+                  *job->request.vocal_timbre);
+              std::lock_guard<std::mutex> cache_lock(
+                  device->vocal_models_mutex);
+              auto it = device->vocal_models.find(key);
+              if (it != device->vocal_models.end()) {
+                vocal_model = it->second;
+                auto lru_it = std::find(device->vocal_model_lru.begin(),
+                                        device->vocal_model_lru.end(),
+                                        key);
+                if (lru_it != device->vocal_model_lru.end()) {
+                  device->vocal_model_lru.erase(lru_it);
+                }
+                device->vocal_model_lru.push_back(key);
+              } else {
+                auto generated =
+                    std::make_shared<supercharm::engine::TimbreModel>(
+                        supercharm::engine::TimbreModel::from_timbre_curves(
+                            *job->request.vocal_timbre, device->place));
+                while (device->vocal_models.size() >= kMaxCachedVocalModels) {
+                  const uint64_t evicted = device->vocal_model_lru.front();
+                  device->vocal_model_lru.pop_front();
+                  device->vocal_models.erase(evicted);
+                }
+                device->vocal_models.emplace(key, generated);
+                device->vocal_model_lru.push_back(key);
+                vocal_model = std::move(generated);
+              }
+            }
             result = supercharm::engine::synthesize(
                 job->request,
                 bank.voicebank,
-                nullptr,
+                vocal_model.get(),
                 *device->fricative_models[job->bank_index],
                 &error,
                 &evaluator);
@@ -1437,7 +1475,13 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (options.show_version) {
-      std::cout << "SuperCharm " << supercharm::version() << "\n";
+      std::cout << "SuperCharm " << supercharm::version() << " (TLS: "
+#ifdef SUPERCHARM_HAS_OPENSSL
+                << "OpenSSL"
+#else
+                << "disabled"
+#endif
+                << ")\n";
       return 0;
     }
     if (options.list_devices) {

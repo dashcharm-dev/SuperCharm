@@ -192,6 +192,10 @@ std::optional<std::vector<double>> render_voice(
   plan_options.stageRecords.reserve(stage_records.size());
   for (const auto& stage : stage_records) {
     plan_options.stageRecords.push_back(stage_to_layout(stage));
+    if (!request.baked_stages.empty() && !stage.note.empty() &&
+        stage.stageType == "普通声带音") {
+      plan_options.nucleusOverride[stage.note] += 1.0;
+    }
   }
   plan_options.specTable = spec_table;
   plan_options.foundationPhones = voicebank.foundation;
@@ -520,12 +524,23 @@ std::optional<SynthesisResult> synthesize(
     flag.continuesToRight = entry.second.continues_to_right;
     ft_flags[entry.first] = flag;
   }
-  auto stage_records_opt = expandNoteStages(
-      notes_in, voicebank.templates, voicebank.lexicon, ft_flags);
-  if (!stage_records_opt.has_value()) {
-    return fail(
-        "failed to expand note stages; check that every lyric has a "
-        "pronunciation and stage template in the voicebank");
+  std::optional<std::vector<ExpandStage>> stage_records_opt;
+  if (!request.baked_stages.empty()) {
+    stage_records_opt =
+        expandNoteStagesFromBaked(notes_in, request.baked_stages, ft_flags);
+    if (!stage_records_opt.has_value()) {
+      return fail(
+          "failed to expand baked note stages; check that every note has "
+          "complete baked_stages entries");
+    }
+  } else {
+    stage_records_opt = expandNoteStages(
+        notes_in, voicebank.templates, voicebank.lexicon, ft_flags);
+    if (!stage_records_opt.has_value()) {
+      return fail(
+          "failed to expand note stages; check that every lyric has a "
+          "pronunciation and stage template in the voicebank");
+    }
   }
   std::vector<ExpandStage>& stage_records = *stage_records_opt;
 
@@ -595,8 +610,10 @@ std::optional<SynthesisResult> synthesize(
   for (const auto& note : score_notes) {
     lyrics.push_back(note.lyric);
   }
+  const std::map<std::string, PhonemeFields>* phoneme_fields =
+      request.phoneme_fields.empty() ? nullptr : &request.phoneme_fields;
   auto spec_table =
-      buildSpecTable(lyrics, voicebank.g2p, voicebank.lexicon, nullptr);
+      buildSpecTable(lyrics, voicebank.g2p, voicebank.lexicon, phoneme_fields);
   if (!spec_table.has_value()) {
     std::string missing;
     for (const auto& lyric : lyrics) {
@@ -668,10 +685,15 @@ std::optional<SynthesisResult> synthesize(
 
   std::optional<TimbreModel> generated_vocal;
   const TimbreModel* effective_vocal = vocal_model;
-  if (request.vocal_timbre.has_value()) {
+  if (effective_vocal == nullptr && request.vocal_timbre.has_value()) {
     generated_vocal.emplace(TimbreModel::from_timbre_curves(
         *request.vocal_timbre, fricative_model.place()));
     effective_vocal = &*generated_vocal;
+  }
+  if (effective_vocal == nullptr) {
+    return fail(
+        "missing vocal timbre: include a \"timbre\" object with the six "
+        "timbre curves in the synthesis request");
   }
   std::string render_error;
   auto mix = render_voice(request,

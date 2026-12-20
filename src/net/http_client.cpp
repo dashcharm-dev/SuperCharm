@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <sstream>
@@ -248,10 +249,20 @@ class ClientConnection {
     }
 #endif
 #ifdef _WIN32
-    return recv(socket_, buffer, size, 0);
+    const int received = recv(socket_, buffer, size, 0);
+    if (received < 0 && error) {
+      *error = "failed while reading HTTP response from daemon (WSA error " +
+               std::to_string(WSAGetLastError()) + ")";
+    }
+    return received;
 #else
-    return static_cast<int>(
-        recv(socket_, buffer, static_cast<size_t>(size), 0));
+    const ssize_t received =
+        recv(socket_, buffer, static_cast<size_t>(size), 0);
+    if (received < 0 && error) {
+      *error = "failed while reading HTTP response from daemon: " +
+               std::string(std::strerror(errno));
+    }
+    return static_cast<int>(received);
 #endif
   }
 

@@ -25,16 +25,13 @@ option(SUPERCHARM_BUILD_TESTS "Build SuperCharm tests" ON)
 option(SUPERCHARM_ENABLE_CUDA
        "Enable the Insight7 CUDA backend when a CUDA toolkit is available" ON)
 option(SUPERCHARM_ENABLE_TLS
-       "Build built-in HTTPS/TLS support when OpenSSL is available" ON)
+       "Build built-in HTTPS/TLS support (requires OpenSSL)" ON)
 
 if(SUPERCHARM_ENABLE_TLS)
-  find_package(OpenSSL QUIET)
-  if(NOT OpenSSL_FOUND)
-    message(
-      WARNING
-        "OpenSSL was not found; built-in TLS support is disabled. Set OPENSSL_ROOT_DIR or install OpenSSL to enable --tls."
-    )
-  endif()
+  find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS SSL Crypto)
+  message(STATUS "Built-in TLS enabled with OpenSSL ${OPENSSL_VERSION}")
+else()
+  message(STATUS "Built-in TLS disabled (SUPERCHARM_ENABLE_TLS=OFF)")
 endif()
 
 set(SUPERCHARM_INSIGHT7_DIR
@@ -138,7 +135,7 @@ target_include_directories(supercharm_core
 target_include_directories(supercharm_core
                            PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ops")
 target_link_libraries(supercharm_core PUBLIC insight_core)
-if(SUPERCHARM_ENABLE_TLS AND OpenSSL_FOUND)
+if(SUPERCHARM_ENABLE_TLS)
   target_link_libraries(supercharm_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
   target_compile_definitions(supercharm_core PUBLIC SUPERCHARM_HAS_OPENSSL=1)
 endif()
@@ -216,6 +213,17 @@ if(SUPERCHARM_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/daemon_integration_test.py"
         "$<TARGET_FILE:SuperCharm>")
     set_tests_properties(daemon_integration_test PROPERTIES TIMEOUT 60)
+    add_test(
+      NAME dsc_project_smoke_test
+      COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/project_regression_test.py"
+        --exe "$<TARGET_FILE:SuperCharm>" --voicebank
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/voicebank" --projects-dir
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/projects" --output-dir
+        "${CMAKE_BINARY_DIR}/test-output/wav" --match "还房贷 (87)" --paths http
+        --device cpu:0)
+    set_tests_properties(dsc_project_smoke_test PROPERTIES TIMEOUT 180)
   endif()
 endif()
 

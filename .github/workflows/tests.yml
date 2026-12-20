@@ -35,5 +35,54 @@ jobs:
             -DSUPERCHARM_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build -j"$(nproc)"
-      - name: Run GoogleTest suite
+      - name: Run CTest suite
         run: ctest --test-dir build --output-on-failure
+
+  dsc-projects:
+    name: DSC Projects (CPU, shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout Insight7
+        uses: actions/checkout@v4
+        with:
+          repository: dashcharm-dev/Insight7
+          path: third_party/Insight7
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            g++ \
+            libomp-dev \
+            libssl-dev
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSUPERCHARM_INSIGHT7_DIR="${{ github.workspace }}/third_party/Insight7" \
+            -DSUPERCHARM_ENABLE_CUDA=OFF \
+            -DSUPERCHARM_BUILD_TESTS=OFF
+      - name: Build backend
+        run: cmake --build build --target SuperCharm -j"$(nproc)"
+      - name: Render all known .dsc projects through the backend
+        run: |
+          python3 tests/integration/project_regression_test.py \
+            --exe build/SuperCharm \
+            --voicebank tests/fixtures/voicebank \
+            --projects-dir tests/projects \
+            --output-dir test-output/wav \
+            --paths http \
+            --device cpu:0 \
+            --jobs 2 \
+            --batch-size 16 \
+            --max-samples 32000 \
+            --shard-index ${{ matrix.shard }} \
+            --shard-count 4

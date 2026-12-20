@@ -44,7 +44,13 @@ def wait_for_port(
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"daemon exited early with code {process.returncode}")
+            detail = ""
+            if process.stderr is not None:
+                detail = process.stderr.read().decode(errors="replace").strip()
+            message = f"daemon exited early with code {process.returncode}"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                 return
@@ -116,6 +122,13 @@ def http_json(method: str, url: str, token: str, cert: Path | None, body: bytes 
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
+
+
+def has_builtin_tls(exe: Path) -> bool:
+    result = subprocess.run(
+        [str(exe), "--version"], capture_output=True, text=True, check=False
+    )
+    return result.returncode == 0 and "(TLS: OpenSSL)" in result.stdout
 
 
 def generate_certificate(directory: Path) -> tuple[Path, Path] | None:
@@ -288,7 +301,7 @@ def main() -> int:
         finally:
             stop_daemon(http_daemon)
 
-        certificate = generate_certificate(temp)
+        certificate = generate_certificate(temp) if has_builtin_tls(exe) else None
         if certificate is not None:
             cert, key = certificate
             https_port = free_port()
@@ -309,6 +322,13 @@ def main() -> int:
                     raise RuntimeError(f"HTTPS health check failed: {status} {body!r}")
             finally:
                 stop_daemon(https_daemon)
+        else:
+            reason = (
+                "OpenSSL is not available"
+                if has_builtin_tls(exe)
+                else "built-in TLS is disabled"
+            )
+            print(f"skipping HTTPS daemon test: {reason}")
 
         if os.name == "posix":
             auto_port = free_port()

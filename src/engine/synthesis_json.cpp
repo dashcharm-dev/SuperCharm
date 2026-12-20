@@ -298,6 +298,171 @@ bool read_voice(const Jv& value, VoiceSlotParams& voice, std::string* error) {
                             error);
 }
 
+bool read_optional_string_opt(const Jv& object,
+                              const char* key,
+                              const std::string& path,
+                              std::optional<std::string>& out,
+                              std::string* error) {
+  const Jv* value = object.get(key);
+  if (!value || value->t == Jv::NUL) {
+    out.reset();
+    return true;
+  }
+  if (value->t != Jv::STR) {
+    return fail(error, field_error(path, key, "a string", *value));
+  }
+  out = value->s;
+  return true;
+}
+
+bool read_baked_segment(const Jv& value,
+                        const std::string& path,
+                        BakedSeg& segment,
+                        std::string* error) {
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"" + path + "\": expected an object, got " +
+                    type_name(value.t) + " (" + describe_value(value) + ")");
+  }
+  if (!read_required_string(
+          value, "start_key", path, segment.startKey, error) ||
+      !read_required_string(value, "end_key", path, segment.endKey, error) ||
+      !read_required_string(value, "type", path, segment.stageType, error) ||
+      !read_required_number(value, "duration", path, segment.geo, error)) {
+    return false;
+  }
+  segment.hasStartKey = true;
+  segment.hasEndKey = true;
+  segment.hasStageType = true;
+  segment.hasGeo = true;
+  if (!read_optional_number_opt(
+          value, "clear_duration", path, segment.cfGeo, error) ||
+      !read_optional_number_opt(
+          value, "pre_voiced_duration", path, segment.preVoicedGeo, error) ||
+      !read_optional_bool(value, "continues", path, segment.continues, error) ||
+      !read_optional_bool(
+          value, "to_continue", path, segment.toContinue, error) ||
+      !read_optional_number_opt(
+          value, "start_control_time", path, segment.sct, error) ||
+      !read_optional_number_opt(
+          value, "start_control_freq", path, segment.scf, error) ||
+      !read_optional_number_opt(
+          value, "end_control_time", path, segment.ect, error) ||
+      !read_optional_number_opt(
+          value, "end_control_freq", path, segment.ecf, error) ||
+      !read_optional_string_opt(
+          value, "start_influencer", path, segment.startInfluencer, error) ||
+      !read_optional_number_opt(
+          value, "start_influence", path, segment.startInfluence, error) ||
+      !read_optional_string_opt(
+          value, "end_influencer", path, segment.endInfluencer, error) ||
+      !read_optional_number_opt(
+          value, "end_influence", path, segment.endInfluence, error)) {
+    return false;
+  }
+  const Jv* volume = value.get("volume_envelope");
+  if (volume && volume->t != Jv::NUL) {
+    if (volume->t != Jv::ARR) {
+      return fail(error,
+                  field_error(path, "volume_envelope", "an array", *volume));
+    }
+    for (size_t i = 0; i < volume->a.size(); i++) {
+      const Jv& anchor = volume->a[i];
+      const std::string anchor_path =
+          path + ".volume_envelope[" + std::to_string(i) + "]";
+      if (anchor.t != Jv::OBJ) {
+        return fail(error,
+                    "field \"" + anchor_path + "\": expected an object, got " +
+                        type_name(anchor.t) + " (" + describe_value(anchor) +
+                        ")");
+      }
+      EnvAnchor out;
+      if (!read_optional_number(anchor, "x", anchor_path, out.X, error) ||
+          !read_optional_number(anchor, "y", anchor_path, out.Y, error) ||
+          !read_optional_number(
+              anchor, "left_dx", anchor_path, out.LeftDx, error) ||
+          !read_optional_number(
+              anchor, "left_dy", anchor_path, out.LeftDy, error) ||
+          !read_optional_number(
+              anchor, "right_dx", anchor_path, out.RightDx, error) ||
+          !read_optional_number(
+              anchor, "right_dy", anchor_path, out.RightDy, error)) {
+        return false;
+      }
+      segment.vol.push_back(out);
+    }
+  }
+  return true;
+}
+
+bool read_baked_stages(const Jv& value, BakedMap& baked, std::string* error) {
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"baked_stages\": expected an object keyed by note id");
+  }
+  for (const auto& entry : value.o) {
+    const std::string path = "baked_stages." + entry.first;
+    if (entry.second.t != Jv::OBJ) {
+      return fail(error,
+                  "field \"" + path + "\": expected an object, got " +
+                      type_name(entry.second.t) + " (" +
+                      describe_value(entry.second) + ")");
+    }
+    const Jv* core = entry.second.get("core");
+    if (!core || core->t != Jv::ARR) {
+      return fail(error,
+                  "field \"" + path +
+                      ".core\": expected an array of baked "
+                      "stages");
+    }
+    BakedNote note;
+    note.core.resize(core->a.size());
+    for (size_t i = 0; i < core->a.size(); i++) {
+      if (!read_baked_segment(core->a[i],
+                              path + ".core[" + std::to_string(i) + "]",
+                              note.core[i],
+                              error)) {
+        return false;
+      }
+    }
+    baked[entry.first] = std::move(note);
+  }
+  return true;
+}
+
+bool read_phoneme_fields(const Jv& value,
+                         std::map<std::string, PhonemeFields>& fields,
+                         std::string* error) {
+  if (value.t != Jv::OBJ) {
+    return fail(error,
+                "field \"phoneme_fields\": expected an object keyed by lyric");
+  }
+  for (const auto& entry : value.o) {
+    const std::string path = "phoneme_fields." + entry.first;
+    if (entry.second.t != Jv::OBJ) {
+      return fail(error,
+                  "field \"" + path + "\": expected an object, got " +
+                      type_name(entry.second.t) + " (" +
+                      describe_value(entry.second) + ")");
+    }
+    PhonemeFields parsed;
+    if (!read_optional_string_opt(
+            entry.second, "onset", path, parsed.o, error) ||
+        !read_optional_string_opt(
+            entry.second, "nucleus", path, parsed.nuc, error) ||
+        !read_optional_string_opt(
+            entry.second, "coda", path, parsed.c, error) ||
+        !read_optional_string_opt(
+            entry.second, "left_aux", path, parsed.la, error) ||
+        !read_optional_string_opt(
+            entry.second, "right_aux", path, parsed.ra, error)) {
+      return false;
+    }
+    fields[entry.first] = std::move(parsed);
+  }
+  return true;
+}
+
 bool read_timbre_filter(const Jv& value, Gains& gains, std::string* error) {
   if (value.t == Jv::NUL) {
     return true;
@@ -467,6 +632,19 @@ std::optional<SynthesisRequest> parse_synthesis_request_json(
   request.notes.resize(notes->a.size());
   for (size_t i = 0; i < notes->a.size(); i++) {
     if (!read_note(notes->a[i], i, request.notes[i], error)) {
+      return std::nullopt;
+    }
+  }
+
+  if (const Jv* baked_stages = root.get("baked_stages")) {
+    if (baked_stages->t != Jv::NUL &&
+        !read_baked_stages(*baked_stages, request.baked_stages, error)) {
+      return std::nullopt;
+    }
+  }
+  if (const Jv* phoneme_fields = root.get("phoneme_fields")) {
+    if (phoneme_fields->t != Jv::NUL &&
+        !read_phoneme_fields(*phoneme_fields, request.phoneme_fields, error)) {
       return std::nullopt;
     }
   }

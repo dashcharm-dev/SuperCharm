@@ -17,8 +17,8 @@ This repository is the backend of the SuperCharm project, implemented as a cross
 - Git
 - Ninja (recommended; omit `-G Ninja` to use the default generator)
 - Optional: NVIDIA driver and CUDA Toolkit 12.x, or another GPU backend supported by Insight7
-- Optional: Python 3 for the daemon integration test
-- Optional: OpenSSL for built-in TLS support
+- Optional: Python 3 for integration tests
+- OpenSSL 1.1.1 or newer for built-in TLS (pass `-DSUPERCHARM_ENABLE_TLS=OFF` to configure without TLS)
 
 ### Build from source
 
@@ -27,7 +27,7 @@ git clone https://github.com/dashcharm-dev/SuperCharm.git
 cd SuperCharm
 git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insight7.git third_party/Insight7
 
-# CPU build
+# CPU build (add -DSUPERCHARM_ENABLE_TLS=OFF if OpenSSL is not installed)
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
 cmake --build build
 ctest --test-dir build --output-on-failure
@@ -77,3 +77,4 @@ When several independent synthesis sequences arrive together, the daemon batches
 - [`docs/architecture.md`](docs/architecture.md) — backend architecture, synthesis pipeline, execution scheduling, and client/daemon boundaries.
 - [`docs/cli.md`](docs/cli.md) — command-line options, resampler/daemon usage, multi-voicebank setup, and remote deployment.
 - [`docs/editions.md`](docs/editions.md) — positioning and differences between the `main` and `original` branches.
+- [`docs/testing.md`](docs/testing.md) — `.dsc` project regression, test scripts, and local WAV listening workflow.

@@ -94,6 +94,8 @@ struct SynthesisRequest {
   double clear_consonant_gain = 1.0;
   std::map<std::string, FollowingTransitionParams> following_transitions;
   std::map<std::string, CoreContinuationParams> core_continuations;
+  BakedMap baked_stages;
+  std::map<std::string, PhonemeFields> phoneme_fields;
 };
 
 struct SynthesisResult {

@@ -98,7 +98,9 @@ produced by any frontend or tool.
   "techniques": [],
   "clear_consonant_gain": 1.0,
   "following_transitions": {},
-  "core_continuations": {}
+  "core_continuations": {},
+  "baked_stages": null,
+  "phoneme_fields": null
 }
 ```
 
@@ -135,5 +137,22 @@ produced by any frontend or tool.
   optional `sine_ratio` in `[0, 1]`.
 - `following_transitions` and `core_continuations`: optional per-note engine
   controls keyed by note id.
+- `baked_stages`: optional object keyed by note id for frontends that already
+  expanded a note into acoustic stages. When present, every note with a lyric
+  must have a `"core"` array; each segment requires `"start_key"`, `"end_key"`,
+  `"type"`, and `"duration"` (geometry units) and may include
+  `"clear_duration"`, `"pre_voiced_duration"`, `"continues"`, `"to_continue"`,
+  `"start_control_time"`, `"start_control_freq"`, `"end_control_time"`,
+  `"end_control_freq"`, `"start_influencer"`, `"start_influence"`,
+  `"end_influencer"`, `"end_influence"`, and `"volume_envelope"` (an array of
+  `{"x", "y", "left_dx", "left_dy", "right_dx", "right_dy"}` anchors).
+  For baked notes the engine derives the nucleus span count from the number of
+  `普通声带音` segments.
+- `phoneme_fields`: optional object keyed by lyric with `"onset"`,
+  `"nucleus"`, `"coda"`, `"left_aux"`, and `"right_aux"` strings. It lets a
+  frontend supply phonemes for lyrics that are absent from the voicebank
+  lexicon/G2P tables.
+- All `*_seconds` fields (`start_seconds`, `end_seconds`, transition, attack,
+  release, early-end, and technique times) are in seconds.
 - Only sample rate `16000` is currently supported; other rates return a clear
   unsupported-value error.

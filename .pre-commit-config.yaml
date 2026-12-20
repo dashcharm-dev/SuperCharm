@@ -1,13 +1,16 @@
 exclude: |
   (?x)^(
     third_party/.+|
-    build/.+
+    build/.+|
+    tests/projects/.+|
+    tests/fixtures/voicebank/.+
   )$
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.4.0
     hooks:
       - id: check-added-large-files
+        args: ["--maxkb=10240"]
       - id: check-merge-conflict
       - id: check-symlinks
       - id: detect-private-key
