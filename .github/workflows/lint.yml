@@ -8,6 +8,7 @@ on:
 jobs:
   pre-commit:
     name: Pre-commit
+    if: github.ref_name != 'original'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

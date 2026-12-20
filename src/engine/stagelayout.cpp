@@ -127,8 +127,8 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
   bool prevFTTerminal = false;
 
   // pinnedAutonomousNoteIds(notes)
-  std::vector<PinnedNote> pn;
-  pn.reserve(notes.size());
+  std::vector<PinnedNote> pinned;
+  pinned.reserve(notes.size());
   for (const auto& n : notes) {
     PinnedNote p;
     p.id = n.id;
@@ -140,9 +140,9 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     p.originalAcousticStagesLength = (size_t)n.originalAcousticStagesLength;
     for (const auto& tm : n.phonemeTimingModes)
       if (tm.has_value()) p.phonemeTimingModes.push_back(*tm);
-    pn.push_back(std::move(p));
+    pinned.push_back(std::move(p));
   }
-  const std::vector<std::string> pinnedVec = pinnedAutonomousNoteIds(pn);
+  const std::vector<std::string> pinnedVec = pinnedAutonomousNoteIds(pinned);
   auto isPinned = [&](const std::string& id) {
     for (const auto& x : pinnedVec)
       if (x == id) return true;

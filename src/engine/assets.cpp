@@ -12,7 +12,12 @@ namespace {
 
 std::optional<std::string> readFileBytes(const std::string& path) {
   FILE* f = nullptr;
+#ifdef _MSC_VER
   if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return std::nullopt;
+#else
+  f = std::fopen(path.c_str(), "rb");
+  if (!f) return std::nullopt;
+#endif
   std::string data;
   char chunk[65536];
   size_t r;

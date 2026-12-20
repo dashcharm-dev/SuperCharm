@@ -159,12 +159,12 @@ bool inflateRaw(const uint8_t* in,
         int hlit = b.need(5) + 257, hdist = b.need(5) + 1,
             hclen = b.need(4) + 4;
         if (b.err || hlit > 286 || hdist > 30) return false;
-        short clens[19] = {0};
+        short codeLengths[19] = {0};
         for (int i = 0; i < hclen; i++)
-          clens[CODELEN_ORDER[i]] = (short)b.need(3);
+          codeLengths[CODELEN_ORDER[i]] = (short)b.need(3);
         if (b.err) return false;
         Huffman codelen;
-        if (!codelen.build(clens, 19)) return false;
+        if (!codelen.build(codeLengths, 19)) return false;
         short lens[320] = {0};
         int idx = 0, total = hlit + hdist;
         while (idx < total) {
@@ -257,7 +257,12 @@ std::optional<std::vector<uint8_t>> gzipInflate(const uint8_t* d, size_t n) {
 
 std::optional<std::vector<uint8_t>> gunzipFile(const std::string& path) {
   FILE* f = nullptr;
+#ifdef _MSC_VER
   if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return std::nullopt;
+#else
+  f = std::fopen(path.c_str(), "rb");
+  if (!f) return std::nullopt;
+#endif
   std::vector<uint8_t> data;
   uint8_t chunk[65536];
   size_t r;

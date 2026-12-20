@@ -154,8 +154,8 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
   // ----
   if (CODA_ZERO) {
     for (size_t k = 0; k < perNote.size(); k++) {
-      PerNoteIn& pn = perNote[k];
-      if (!pn.note.codaStage || pn.stages.empty()) continue;
+      PerNoteIn& notePlan = perNote[k];
+      if (!notePlan.note.codaStage || notePlan.stages.empty()) continue;
       const PerNoteIn* next =
           (k + 1 < perNote.size()) ? &perNote[k + 1] : nullptr;
       bool nextBorrowsClear = false;
@@ -168,7 +168,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
       }
       if (!nextBorrowsClear) continue;
       if (ZERO_BORROW) {
-        const ExpandNoteIn& nA = pn.note;
+        const ExpandNoteIn& nA = notePlan.note;
         const ExpandNoteIn& nB = next->note;
         const double durA =
             (std::isfinite(nA.endSeconds) && std::isfinite(nA.startSeconds))
@@ -179,7 +179,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
                 ? (nB.endSeconds - nB.startSeconds)
                 : 0.0;
         double geoA = 0, geoB = 0;
-        for (const auto& s : pn.stages) geoA += numOr0(s.geo);
+        for (const auto& s : notePlan.stages) geoA += numOr0(s.geo);
         for (const auto& s : next->stages) geoB += numOr0(s.geo);
         geoA = geoA != 0 ? geoA : 1;  // geoOf(stages) || 1
         geoB = geoB != 0 ? geoB : 1;
@@ -190,22 +190,22 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
         // 0）
         bool hasCore = false;
         size_t lastCore = 0;
-        for (size_t i = 0; i < pn.stages.size(); i++)
-          if (pn.stages[i].stageType == "普通声带音") {
+        for (size_t i = 0; i < notePlan.stages.size(); i++)
+          if (notePlan.stages[i].stageType == "普通声带音") {
             hasCore = true;
             lastCore = i;
           }
         double codaGeo = 0;
         if (hasCore)
-          for (size_t i = lastCore + 1; i < pn.stages.size(); i++)
-            if (pn.stages[i].stageType != "普通声带音")
-              codaGeo += numOr0(pn.stages[i].geo);
+          for (size_t i = lastCore + 1; i < notePlan.stages.size(); i++)
+            if (notePlan.stages[i].stageType != "普通声带音")
+              codaGeo += numOr0(notePlan.stages[i].geo);
         const double codaS = durA * (codaGeo / geoA);
         const double borrowS = durB * (borrowGeo / geoB);
         const double ratio = codaS > 0 ? borrowS / codaS : 0.0;
         if (ratio < BORROW_RATIO) continue;
       }
-      ExpandStage& last = pn.stages.back();
+      ExpandStage& last = notePlan.stages.back();
       if (last.stageType != "普通声带音") {
         last.hasCodaStage = true;
       }
@@ -215,16 +215,16 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
   // ---- 逐 note 入列 + 跨 note 过度声带音插入 ----
   bool prevHadCrossTransition = false;
   for (size_t k = 0; k < perNote.size(); k++) {
-    PerNoteIn& pn = perNote[k];
+    PerNoteIn& notePlan = perNote[k];
     // 右首 cfl：前一 note 末尾插了跨 note 过渡 ⇒ 本 note 首 stage 与过渡相接
-    if (prevHadCrossTransition && !pn.stages.empty()) {
-      pn.stages[0].cfl = true;
-      pn.stages[0].continuesFromLeft = true;
+    if (prevHadCrossTransition && !notePlan.stages.empty()) {
+      notePlan.stages[0].cfl = true;
+      notePlan.stages[0].continuesFromLeft = true;
     }
-    for (const auto& s : pn.stages) {
+    for (const auto& s : notePlan.stages) {
       ExpandStage o = s;
       o.i = (double)out.size();
-      o.note = pn.note.id;
+      o.note = notePlan.note.id;
       o.isClearLane = isClearLaneType(o.stageType);
       out.push_back(std::move(o));
     }
@@ -236,7 +236,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
       return std::nullopt;  // JS next.stages[0].stageType → TypeError
     if (!isCrossNoteTransitionType(next->stages[0].stageType)) continue;
     const FtFlag* ftFlag = nullptr;
-    const auto fIt = ftFlags.find(pn.note.id);
+    const auto fIt = ftFlags.find(notePlan.note.id);
     if (fIt != ftFlags.end()) ftFlag = &fIt->second;
     bool standaloneFT = false;
     if (ftFlag && ftFlag->enabled) {
@@ -246,24 +246,24 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
     }
     if (!standaloneFT) {
       // FT_SAMELYRIC（默认开）：同音高且同音节才插
-      const bool samePitch = pn.note.hasMidi && next->note.hasMidi &&
-                             pn.note.midi == next->note.midi;
-      const bool sameLyric =
-          !pn.note.lyric.empty() && pn.note.lyric == next->note.lyric;
+      const bool samePitch = notePlan.note.hasMidi && next->note.hasMidi &&
+                             notePlan.note.midi == next->note.midi;
+      const bool sameLyric = !notePlan.note.lyric.empty() &&
+                             notePlan.note.lyric == next->note.lyric;
       if (!(samePitch && sameLyric)) continue;
     }
-    const std::string lastEnd = pn.stages.back().endKey;
+    const std::string lastEnd = notePlan.stages.back().endKey;
     const std::string nextStart = next->stages[0].startKey;
     if (out.empty())
       return std::nullopt;  // JS out[out.length-1].ctr → TypeError
     out.back().ctr = true;  // 左末 cR=1（与过渡时间相接）
     out.back().continuesToRight = true;
     double ftCount = 0;
-    for (const auto& s : pn.stages)
+    for (const auto& s : notePlan.stages)
       if (s.stageType == "过度声带音") ftCount += 1;
     ExpandStage ft;
     ft.i = (double)out.size();
-    ft.note = pn.note.id;
+    ft.note = notePlan.note.id;
     ft.key = lastEnd;
     ft.stageType = "过度声带音";
     ft.geo = 200;       // EXPANDER_GEO.transition

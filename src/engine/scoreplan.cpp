@@ -1004,9 +1004,9 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
   }
 
   // ---- spans ----
-  std::vector<NoteIn> pn;
+  std::vector<NoteIn> planNotes;
   for (const auto& n : scoreNotes)
-    pn.push_back(
+    planNotes.push_back(
         NoteIn{n.id, n.lyric, n.startSeconds, n.endSeconds, n.earlyEndSeconds});
   BuildPhonemeOpts ph;
   ph.sampleRate = o.sampleRate;
@@ -1027,7 +1027,7 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
   ph.mainVoicedGeometry = [](const std::string&) {
     return 2000.0;
   };  // opts.mainVoicedGeometry || (() => 2000)
-  const auto spans = buildPhonemeSeconds(pn, o.specTable, ph);
+  const auto spans = buildPhonemeSeconds(planNotes, o.specTable, ph);
 
   // ---- ① note 边界（含 onset 借用归属；DROP_CODA_WIN 默认关）----
   std::vector<LayoutNoteInput> planNotes;

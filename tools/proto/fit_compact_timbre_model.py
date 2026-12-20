@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Fit a compact on-the-fly spectral response model.
 
 The input is either a block-major vocal acceleration matrix (8-byte header +

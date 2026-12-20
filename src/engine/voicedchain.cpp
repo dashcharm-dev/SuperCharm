@@ -213,11 +213,12 @@ std::optional<VoicedChainOut> compileChain(
         std::isfinite(*first.noteSpanSamples) && *first.noteSpanSamples != 0)
       noteSpan = *first.noteSpanSamples;
     else {
-      const double nd = (first.noteDurationSeconds.has_value() &&
-                         std::isfinite(*first.noteDurationSeconds))
-                            ? *first.noteDurationSeconds
-                            : 0;
-      noteSpan = (nd != 0 ? nd : 0) * srOr(first.sampleRate);
+      const double noteDuration = (first.noteDurationSeconds.has_value() &&
+                                   std::isfinite(*first.noteDurationSeconds))
+                                      ? *first.noteDurationSeconds
+                                      : 0;
+      noteSpan =
+          (noteDuration != 0 ? noteDuration : 0) * srOr(first.sampleRate);
     }
     const double FRAG_MIN = 0.5;
     const bool isFragment =
