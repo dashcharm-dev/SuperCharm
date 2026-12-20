@@ -14,7 +14,7 @@ jobs:
       - name: Checkout Insight7
         uses: actions/checkout@v4
         with:
-          repository: PlumBlossomMaid/Insight7
+          repository: dashcharm-dev/Insight7
           path: third_party/Insight7
           submodules: recursive
       - name: Install build dependencies

@@ -94,7 +94,9 @@ std::vector<std::string> pinnedAutonomousNoteIds(
     const double originals =
         n.hasStageCount
             ? n.originalAcousticStageCount
-            : (n.hasStageArray ? (double)n.originalAcousticStagesLength : 0);
+            : (n.hasStageArray
+                   ? static_cast<double>(n.originalAcousticStagesLength)
+                   : 0);
     if (originals == 0 || std::isnan(originals))
       continue;  // JS !originals（0 与 NaN 都跳过）
     bool anyPinned = false;

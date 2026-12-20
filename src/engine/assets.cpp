@@ -12,7 +12,12 @@ namespace {
 
 std::optional<std::string> readFileBytes(const std::string& path) {
   FILE* f = nullptr;
+#ifdef _WIN32
   if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return std::nullopt;
+#else
+  f = fopen(path.c_str(), "rb");
+  if (!f) return std::nullopt;
+#endif
   std::string data;
   char chunk[65536];
   size_t r;
@@ -88,7 +93,7 @@ ExpandStage stageFromJv(const Jv& v) {
   s.ect = v.numOr("ect", -0.3);
   s.scf = v.numOr("scf", -0.1);
   s.ecf = v.numOr("ecf", 0.1);
-  if (const Jv* x = v.get("vol"))
+  if (const Jv* x = v.get("vol")) {
     if (x->t == Jv::ARR) {
       std::vector<EnvAnchor> a;
       for (const Jv& y : x->a) {
@@ -103,6 +108,7 @@ ExpandStage stageFromJv(const Jv& v) {
       }
       s.vol = std::move(a);
     }
+  }
   s.kind = 0;
   return s;
 }
@@ -165,8 +171,8 @@ VoicebankLoadResult loadVoicebankAssetsChecked(const std::string& dir) {
   }
 
   // ---- g2p ----
-  if (const Jv* syl = g2pJv->get("syllables"))
-    if (syl->t == Jv::OBJ)
+  if (const Jv* syl = g2pJv->get("syllables")) {
+    if (syl->t == Jv::OBJ) {
       for (const auto& kv : syl->o) {
         if (kv.second.t != Jv::OBJ) continue;
         G2pSyllable s;
@@ -181,6 +187,8 @@ VoicebankLoadResult loadVoicebankAssetsChecked(const std::string& dir) {
                                                : std::nullopt);
         A.g2p.syllables[kv.first] = std::move(s);
       }
+    }
+  }
   if (const Jv* sn = g2pJv->get("symbolNatural"))
     if (sn->t == Jv::OBJ)
       for (const auto& kv : sn->o)

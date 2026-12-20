@@ -19,13 +19,13 @@ double nativeRound(double x) { return x < 0 ? -std::round(-x) : std::round(x); }
 
 double nativeClamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
-int toInt32(double x) { return (int)x; }
+int toInt32(double x) { return static_cast<int>(x); }
 
 double extraWidth(double fw) { return clamp((fw - 2) / 3, 0, 1); }
 
 double edgeWidthHz(double fw) { return 195 + 1005 * extraWidth(fw); }
 
-double frequencyGridHz(int i) { return 8 * ((double)i + 0.5); }
+double frequencyGridHz(int i) { return 8 * (static_cast<double>(i) + 0.5); }
 
 double edgeWindow(int k) { return std::cos((M_PI * k) / 50000); }
 
@@ -66,7 +66,7 @@ void addInterval(std::vector<double>& weights,
   // fixedLength 下 j 落在 [0, size) 才写；扩容模式 j ≤ 999 < 1000 恒安全
   auto put = [&](double j, double v) {
     if (j < 0) return;
-    const size_t idx = (size_t)j;
+    const size_t idx = static_cast<size_t>(j);
     if (fixedLength && idx >= weights.size()) return;
     weights[idx] += v;
   };
@@ -74,22 +74,22 @@ void addInterval(std::vector<double>& weights,
   for (double j = lo; j <= hi; j++) put(j, amp);
 
   const double ew = edgeWidthHz(formantWidth);
-  const double leftHz = scale * frequencyGridHz((int)lo) - ew;
+  const double leftHz = scale * frequencyGridHz(static_cast<int>(lo)) - ew;
   const double idx4 = frequencyToBandIndex(leftHz / scale);
   const double leftFloor = leftHz > 0 ? leftHz : 0;
   const double idx5Raw = frequencyToBandIndex(leftFloor / scale);
   const double idx5 = idx5Raw > 0 ? idx5Raw : 0;
   for (double j = idx5; j < lo; j++) {
     const double k = mapInteger(49999, 0, idx4 - 1, lo, j);
-    put(j, amp * ((edgeWindow((int)k) + 1) * 0.5));
+    put(j, amp * ((edgeWindow(static_cast<int>(k)) + 1) * 0.5));
   }
-  const double rightHz = scale * frequencyGridHz((int)hi) + ew;
+  const double rightHz = scale * frequencyGridHz(static_cast<int>(hi)) + ew;
   const double idx7 = frequencyToBandIndex(rightHz / scale);
   const double idx8Raw = frequencyToBandIndex(std::fmin(8000, rightHz) / scale);
   const double idx8 = idx8Raw < 999 ? idx8Raw : 999;
   for (double j = hi + 1; j <= idx8; j++) {
     const double k = mapInteger(0, 49999, hi, idx7 + 1, j);
-    put(j, amp * ((edgeWindow((int)k) + 1) * 0.5));
+    put(j, amp * ((edgeWindow(static_cast<int>(k)) + 1) * 0.5));
   }
 }
 
@@ -121,13 +121,14 @@ std::optional<Slot3> slotFields(const std::optional<Slot3>& sa,
 
 double sampleNativeTimbreFilter(const std::vector<double>& gains,
                                 double bandCoordinate) {
-  const double n = (double)gains.size();
+  const double n = static_cast<double>(gains.size());
   if (n == 0) return 1;
   const double band = clamp(bandCoordinate, 0, n - 1);
   const double i0 = std::floor(band);
   const double i1 = std::fmin(n - 1, i0 + 1);
-  return gains[(size_t)i0] +
-         (gains[(size_t)i1] - gains[(size_t)i0]) * (band - i0);
+  return gains[static_cast<size_t>(i0)] +
+         (gains[static_cast<size_t>(i1)] - gains[static_cast<size_t>(i0)]) *
+             (band - i0);
 }
 
 double evalFilterCurvePoint(const FilterCurvePoint& p, double x) {

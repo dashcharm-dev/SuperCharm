@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """End-to-end integration tests for SuperCharm resampler and daemon modes."""
 
 from __future__ import annotations

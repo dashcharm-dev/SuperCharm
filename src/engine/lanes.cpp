@@ -2,6 +2,7 @@
 #include "supercharm/engine/lanes.h"
 
 #include <cmath>
+#include <cstdint>
 #include <unordered_set>
 #include <utility>
 
@@ -77,8 +78,8 @@ std::optional<EnvelopeRule> resolveOriginalEnvelopeRule(
   const double geo = st.geo;
   const double cfGeo = st.hasCfGeo ? st.cfGeo : 0;
   auto relGeo = [&](int off) -> std::optional<double> {
-    const size_t j =
-        index + (size_t)off;  // JS: index+off 越界 → undefined → null
+    const size_t j = index + static_cast<size_t>(
+                                 off);  // JS: index+off 越界 → undefined → null
     if (j >= plans.size()) return std::nullopt;
     return plans[j].geo;
   };
@@ -150,9 +151,9 @@ std::optional<std::vector<StagePlanItem>> applyOriginalEnvelopePlans(
     // JS: plans[i + off] || null（i-1 越界 → undefined → anchor 为 null →
     // continue）
     auto idxAt = [&](int off) -> std::optional<size_t> {
-      const long long j = (long long)i + (long long)off;
-      if (j < 0 || j >= (long long)plans.size()) return std::nullopt;
-      return (size_t)j;
+      const int64_t j = static_cast<int64_t>(i) + static_cast<int64_t>(off);
+      if (j < 0 || j >= static_cast<int64_t>(plans.size())) return std::nullopt;
+      return static_cast<size_t>(j);
     };
     auto anchorIdx = idxAt(rule->anchorOffset);
     auto curveIdx = idxAt(rule->curveOffset);

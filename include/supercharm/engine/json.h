@@ -66,7 +66,7 @@ struct JParser {
   bool lit(const char* s) {
     size_t n = 0;
     while (s[n]) n++;
-    if (e - p < (ptrdiff_t)n) return false;
+    if (e - p < static_cast<ptrdiff_t>(n)) return false;
     for (size_t i = 0; i < n; i++)
       if (p[i] != s[i]) return false;
     p += n;
@@ -124,8 +124,8 @@ struct JParser {
               return false;
             }
             char h = *p++;
-            cp = cp * 16 +
-                 (unsigned)(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+            cp = cp * 16 + static_cast<unsigned>(
+                               h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
           }
           if (cp >= 0xD800 && cp <= 0xDBFF && e - p >= 6 && p[0] == '\\' &&
               p[1] == 'u') {
@@ -133,8 +133,8 @@ struct JParser {
             const char* q = p + 2;
             for (int k = 0; k < 4; k++) {
               char h = *q++;
-              lo = lo * 16 +
-                   (unsigned)(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+              lo = lo * 16 + static_cast<unsigned>(
+                                 h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
             }
             if (lo >= 0xDC00 && lo <= 0xDFFF) {
               cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
@@ -142,20 +142,20 @@ struct JParser {
             }
           }
           // UTF-8 编码
-          if (cp < 0x80)
-            out.push_back((char)cp);
-          else if (cp < 0x800) {
-            out.push_back((char)(0xC0 | (cp >> 6)));
-            out.push_back((char)(0x80 | (cp & 0x3F)));
+          if (cp < 0x80) {
+            out.push_back(static_cast<char>(cp));
+          } else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
           } else if (cp < 0x10000) {
-            out.push_back((char)(0xE0 | (cp >> 12)));
-            out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back((char)(0x80 | (cp & 0x3F)));
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
           } else {
-            out.push_back((char)(0xF0 | (cp >> 18)));
-            out.push_back((char)(0x80 | ((cp >> 12) & 0x3F)));
-            out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back((char)(0x80 | (cp & 0x3F)));
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
           }
           break;
         }
@@ -305,12 +305,13 @@ inline void jescape(const std::string& s, std::string& out) {
         out += "\\t";
         break;
       default:
-        if ((unsigned char)c < 0x20) {
+        if (static_cast<unsigned char>(c) < 0x20) {
           char buf[8];
           std::snprintf(buf, sizeof buf, "\\u%04x", c);
           out += buf;
-        } else
+        } else {
           out.push_back(c);
+        }
     }
   }
 }
@@ -325,9 +326,9 @@ inline void jwrite(const Jv& v, std::string& out) {
       out += v.b ? "true" : "false";
       break;
     case Jv::NUM:
-      if (std::isnan(v.n) || std::isinf(v.n))
+      if (std::isnan(v.n) || std::isinf(v.n)) {
         out += "null";
-      else {
+      } else {
         std::snprintf(buf, sizeof buf, "%.17g", v.n);
         out += buf;
       }

@@ -18,11 +18,11 @@ std::vector<Extremum> findExtrema(const double* source,
   size_t j = 0;
   while (j < len) {
     const double win = roundedPeriod(f0[j], 1.2);
-    if (!(win > 0) || win > (double)(len - j)) break;
+    if (!(win > 0) || win > static_cast<double>(len - j)) break;
     double best = findMaximum ? -1e100 : 1e100;
-    double bestIdx = (double)j;
+    double bestIdx = static_cast<double>(j);
     for (double k = static_cast<double>(j); k < j + win; k++) {
-      const size_t ki = (size_t)k;
+      const size_t ki = static_cast<size_t>(k);
       const double v = source[ki];
       if (findMaximum ? v > best : v < best) {
         best = v;
@@ -33,8 +33,8 @@ std::vector<Extremum> findExtrema(const double* source,
       out.push_back(Extremum{bestIdx, best});
     }
     const double step = roundedPeriod(f0[j], 1.0);
-    if (!(step > 0) || step > 2147483647.0 - (double)j) break;
-    j = (size_t)(j + step);
+    if (!(step > 0) || step > 2147483647.0 - static_cast<double>(j)) break;
+    j = static_cast<size_t>(j + step);
   }
   return out;
 }
@@ -44,10 +44,13 @@ void smoothExtrema(std::vector<Extremum>& extrema, int radius) {
   for (size_t i = 0; i < extrema.size(); i++) vals[i] = extrema[i].value;
   for (size_t i = 0; i < extrema.size(); i++) {
     // JS: r = Math.min(2, i, len-1-i)；i 为 number，三个都是整数
-    const int64_t r = std::min<int64_t>(
-        {radius, (int64_t)i, (int64_t)(extrema.size() - 1 - i)});
+    const int64_t r =
+        std::min<int64_t>({radius,
+                           static_cast<int64_t>(i),
+                           static_cast<int64_t>(extrema.size() - 1 - i)});
     double s = 0;
-    for (int64_t k = i - r; k <= (int64_t)i + r; k++) s += vals[(size_t)k];
+    for (int64_t k = i - r; k <= static_cast<int64_t>(i) + r; k++)
+      s += vals[static_cast<size_t>(k)];
     extrema[i].value = s / (2.0 * r + 1.0);
   }
 }
@@ -55,10 +58,12 @@ void smoothExtrema(std::vector<Extremum>& extrema, int radius) {
 void smoothInPlace(double* values, size_t len, int maxRadius) {
   std::vector<double> snap(values, values + len);
   for (size_t i = 0; i < len; i++) {
-    const int64_t r =
-        std::min<int64_t>({maxRadius, (int64_t)i, (int64_t)(len - 1 - i)});
+    const int64_t r = std::min<int64_t>({maxRadius,
+                                         static_cast<int64_t>(i),
+                                         static_cast<int64_t>(len - 1 - i)});
     double s = 0;
-    for (int64_t k = i - r; k <= (int64_t)i + r; k++) s += snap[(size_t)k];
+    for (int64_t k = i - r; k <= static_cast<int64_t>(i) + r; k++)
+      s += snap[static_cast<size_t>(k)];
     values[i] = s / (2.0 * r + 1.0);
   }
 }
@@ -77,17 +82,19 @@ std::optional<std::vector<double>> buildEnvelope(const double* source,
   smoothExtrema(ext);
   std::vector<double> values(len);
   const Extremum& e0 = ext.front();
-  for (double i = 0; i < e0.sample; i++) values[(size_t)i] = e0.value;
+  for (double i = 0; i < e0.sample; i++)
+    values[static_cast<size_t>(i)] = e0.value;
   for (size_t k = 0; k + 1 < ext.size(); k++) {
     const Extremum& a = ext[k];
     const Extremum& b = ext[k + 1];
     for (double j = a.sample; j < b.sample; j++) {
-      values[(size_t)j] = lerpSamples(a.value, b.value, a.sample, b.sample, j);
+      values[static_cast<size_t>(j)] =
+          lerpSamples(a.value, b.value, a.sample, b.sample, j);
     }
   }
   const Extremum& last = ext.back();
-  for (double i = last.sample; i < (double)len; i++)
-    values[(size_t)i] = last.value;
+  for (double i = last.sample; i < static_cast<double>(len); i++)
+    values[static_cast<size_t>(i)] = last.value;
   smoothInPlace(values.data(), len, 7);
   return values;
 }
@@ -107,7 +114,7 @@ void holdPeriodEnergy(double* source,
   std::vector<double> segs{0};
   for (size_t k = 1; k < ext.size(); k++)
     segs.push_back(std::round((ext[k - 1].sample + ext[k].sample) / 2));
-  segs.push_back((double)len);
+  segs.push_back(static_cast<double>(len));
   struct SegInfo {
     double a, b, r, cf;
   };
@@ -116,7 +123,8 @@ void holdPeriodEnergy(double* source,
     const double a = segs[k], b = segs[k + 1];
     if (b - a < 2) continue;
     double s = 0;
-    for (double i = a; i < b; i++) s += source[(size_t)i] * source[(size_t)i];
+    for (double i = a; i < b; i++)
+      s += source[static_cast<size_t>(i)] * source[static_cast<size_t>(i)];
     segsInfo.push_back(SegInfo{a, b, std::sqrt(s / (b - a)), 0});
   }
   if (segsInfo.empty()) return;
@@ -124,7 +132,7 @@ void holdPeriodEnergy(double* source,
     if (seg.b - seg.a < 2) continue;
     double s = 0, p = 0;
     for (double i = seg.a; i < seg.b; i++) {
-      const double v = source[(size_t)i];
+      const double v = source[static_cast<size_t>(i)];
       s += v * v;
       const double a = std::fabs(v);
       if (a > p) p = a;
@@ -147,7 +155,7 @@ void holdPeriodEnergy(double* source,
     if (!(seg.cf > refCf * CRISE)) continue;
     const double g = oneSided ? std::min(1.0, refRms / seg.r) : refRms / seg.r;
     if (!(g < 1)) continue;
-    for (double i = seg.a; i < seg.b; i++) source[(size_t)i] *= g;
+    for (double i = seg.a; i < seg.b; i++) source[static_cast<size_t>(i)] *= g;
   }
 }
 
@@ -178,7 +186,7 @@ void voicedNormalizeActiveRuns(std::vector<double>& source,
     if (i == len) return;
     size_t start = i;
     while (i < len && control[i] != 0) {
-      if (breaks && brk.count((int64_t)i) && i > start) {
+      if (breaks && brk.count(static_cast<int64_t>(i)) && i > start) {
         const size_t n = i - start;
         voicedNormalizeRun(
             source.data() + start, n, f0.data() + start, false, false);
@@ -218,10 +226,11 @@ void clearFricativeNormalizeRun(double* source,
   for (int pass = 0; pass < 4; pass++) {
     tmp = peaks;
     for (size_t i = 0; i < blocks; i++) {
-      const int64_t r =
-          std::min<int64_t>({12, (int64_t)i, (int64_t)(blocks - 1 - i)});
+      const int64_t r = std::min<int64_t>(
+          {12, static_cast<int64_t>(i), static_cast<int64_t>(blocks - 1 - i)});
       double s = 0;
-      for (int64_t k = i - r; k <= (int64_t)i + r; k++) s += tmp[(size_t)k];
+      for (int64_t k = i - r; k <= static_cast<int64_t>(i) + r; k++)
+        s += tmp[static_cast<size_t>(k)];
       peaks[i] = s / (2.0 * r + 1.0);
     }
   }
@@ -239,12 +248,12 @@ void clearFricativeNormalizeRun(double* source,
     for (size_t k = 0; k < 10; k++) {
       const size_t idx = base + k;
       if (idx >= len) continue;  // 同上：真实链路不触发，防御 fuzz 域
-      source[idx] *= cfLerp(a, b2, (double)k / 9.0);
+      source[idx] *= cfLerp(a, b2, static_cast<double>(k) / 9.0);
     }
     for (size_t k = 10; k < 20; k++) {
       const size_t idx = base + k;
       if (idx >= len) continue;
-      source[idx] *= cfLerp(b2, c, (double)(k - 10) / 9.0);
+      source[idx] *= cfLerp(b2, c, static_cast<double>(k - 10) / 9.0);
     }
   }
 }

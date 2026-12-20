@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -56,7 +57,7 @@ bool cfFric(const SourcePlanStage& st) {
 }
 
 inline bool isIntegerIn(double t, size_t len) {
-  return t >= 0 && t < (double)len && t == std::floor(t);
+  return t >= 0 && t < static_cast<double>(len) && t == std::floor(t);
 }
 
 bool containsTok(const std::vector<std::string>& v, const char* tok) {
@@ -81,7 +82,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
   double lenD = std::trunc(sampleCount);
   if (std::isnan(sampleCount)) lenD = 0;
   if (!(lenD >= 0) || lenD > 9007199254740991.0) return std::nullopt;
-  std::vector<double> output((size_t)lenD, 0.0);
+  std::vector<double> output(static_cast<size_t>(lenD), 0.0);
 
   // ---- 1) fallback 链（fillFallbackSourceLaneEnvelopes）----
   {
@@ -228,7 +229,8 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
             if (!isIntegerIn(t, output.size()))
               continue;  // JS 越界/非整数写 = no-op
             const double x = (t - from) / 448.0;  // CF_TAIL_FADE 默认 448
-            output[(size_t)t] = x >= 1 ? 0.0 : output[(size_t)t] * (1.0 - x);
+            output[static_cast<size_t>(t)] =
+                x >= 1 ? 0.0 : output[static_cast<size_t>(t)] * (1.0 - x);
           }
         }
       }
@@ -250,12 +252,13 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
         }
       }
       if (!hit || gain == 1) continue;
-      const double a = localSampleIndex(
-          st.voicedSamples->first, timelineStartSample, (double)output.size());
+      const double a = localSampleIndex(st.voicedSamples->first,
+                                        timelineStartSample,
+                                        static_cast<double>(output.size()));
       const double b = localSampleIndex(st.voicedSamples->voiceEnd(),
                                         timelineStartSample,
-                                        (double)output.size());
-      for (double i = a; i < b; i++) output[(size_t)i] *= gain;
+                                        static_cast<double>(output.size()));
+      for (double i = a; i < b; i++) output[static_cast<size_t>(i)] *= gain;
     }
 
     // ---- 9) 元音→鼻尾滑变段下降斜坡（A2N_CTL 默认 0.71 / P0=0.30 /
@@ -273,10 +276,10 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
           continue;
         const double a = localSampleIndex(st.voicedSamples->first,
                                           timelineStartSample,
-                                          (double)output.size());
+                                          static_cast<double>(output.size()));
         const double b = localSampleIndex(st.voicedSamples->voiceEnd(),
                                           timelineStartSample,
-                                          (double)output.size());
+                                          static_cast<double>(output.size()));
         const double n = b - a;
         if (n < 200) continue;
         for (double i = a; i < b; i++) {
@@ -285,7 +288,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
           double t = (p - P0) / std::fmax(1e-6, P1 - P0);
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           const double s = t * t * (3 - 2 * t);
-          output[(size_t)i] *= 1 - (1 - A2N) * s;
+          output[static_cast<size_t>(i)] *= 1 - (1 - A2N) * s;
         }
       }
     }
@@ -301,10 +304,10 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
         if (!(ek == "ŋ" || ek == "n" || ek == "ng" || ek == "ռ")) continue;
         const double a = localSampleIndex(st.voicedSamples->first,
                                           timelineStartSample,
-                                          (double)output.size());
+                                          static_cast<double>(output.size()));
         const double b = localSampleIndex(st.voicedSamples->voiceEnd(),
                                           timelineStartSample,
-                                          (double)output.size());
+                                          static_cast<double>(output.size()));
         const double n = b - a;
         if (n < 200) continue;
         for (double i = a; i < b; i++) {
@@ -313,7 +316,7 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
           double t = (p - NP0) / std::fmax(1e-6, NP1 - NP0);
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           const double s = t * t * (3 - 2 * t);
-          output[(size_t)i] *= 1 - (1 - NEND) * s;
+          output[static_cast<size_t>(i)] *= 1 - (1 - NEND) * s;
         }
       }
     }
@@ -326,9 +329,9 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
         double nucLen = 0;
       };
       std::vector<std::pair<std::string, OcEntry>> order;  // Map 插入序
-      auto findNote = [&](const std::string& k) -> long long {
+      auto findNote = [&](const std::string& k) -> int64_t {
         for (size_t q = 0; q < order.size(); q++)
-          if (order[q].first == k) return (long long)q;
+          if (order[q].first == k) return static_cast<int64_t>(q);
         return -1;
       };
       for (const auto& st : plans) {
@@ -336,12 +339,12 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
             !st.note.has_value())
           continue;
         const LaneSpan& s = *st.samples;
-        long long q = findNote(*st.note);
+        int64_t q = findNote(*st.note);
         if (q < 0) {
           order.emplace_back(*st.note, OcEntry{});
-          q = (long long)order.size() - 1;
+          q = static_cast<int64_t>(order.size()) - 1;
         }
-        OcEntry& e = order[(size_t)q].second;
+        OcEntry& e = order[static_cast<size_t>(q)].second;
         e.first = std::fmin(e.first, s.first);
         const double end = s.voiceEnd();
         e.last = std::fmax(e.last, end);
@@ -388,11 +391,11 @@ std::optional<std::vector<double>> buildSourceLaneEnvelope(
         if (g == 1) continue;
         const double a = localSampleIndex(st.voicedSamples->first,
                                           timelineStartSample,
-                                          (double)output.size());
+                                          static_cast<double>(output.size()));
         const double b = localSampleIndex(st.voicedSamples->voiceEnd(),
                                           timelineStartSample,
-                                          (double)output.size());
-        for (double i = a; i < b; i++) output[(size_t)i] *= g;
+                                          static_cast<double>(output.size()));
+        for (double i = a; i < b; i++) output[static_cast<size_t>(i)] *= g;
       }
     }
   } else {

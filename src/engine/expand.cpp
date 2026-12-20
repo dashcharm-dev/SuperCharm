@@ -113,7 +113,7 @@ std::optional<std::vector<ExpandStage>> expandNoteStagesFromBaked(
       st.cfGeo = seg.cfGeo.value_or(0);
       st.preVoicedGeo = seg.preVoicedGeo.value_or(0);
       st.placement = "Core";
-      st.idx = (double)i;
+      st.idx = static_cast<double>(i);
       st.startKey = seg.startKey;
       st.endKey = seg.endKey;
       st.cfl = seg.continues;
@@ -196,10 +196,13 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
             lastCore = i;
           }
         double codaGeo = 0;
-        if (hasCore)
-          for (size_t i = lastCore + 1; i < pn.stages.size(); i++)
-            if (pn.stages[i].stageType != "普通声带音")
+        if (hasCore) {
+          for (size_t i = lastCore + 1; i < pn.stages.size(); i++) {
+            if (pn.stages[i].stageType != "普通声带音") {
               codaGeo += numOr0(pn.stages[i].geo);
+            }
+          }
+        }
         const double codaS = durA * (codaGeo / geoA);
         const double borrowS = durB * (borrowGeo / geoB);
         const double ratio = codaS > 0 ? borrowS / codaS : 0.0;
@@ -223,7 +226,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
     }
     for (const auto& s : pn.stages) {
       ExpandStage o = s;
-      o.i = (double)out.size();
+      o.i = static_cast<double>(out.size());
       o.note = pn.note.id;
       o.isClearLane = isClearLaneType(o.stageType);
       out.push_back(std::move(o));
@@ -262,7 +265,7 @@ std::optional<std::vector<ExpandStage>> assembleNoteStages(
     for (const auto& s : pn.stages)
       if (s.stageType == "过度声带音") ftCount += 1;
     ExpandStage ft;
-    ft.i = (double)out.size();
+    ft.i = static_cast<double>(out.size());
     ft.note = pn.note.id;
     ft.key = lastEnd;
     ft.stageType = "过度声带音";

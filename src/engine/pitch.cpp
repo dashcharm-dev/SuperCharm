@@ -2,6 +2,7 @@
 #include "supercharm/engine/pitch.h"
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 #include "supercharm/engine/primitives.h"
@@ -64,21 +65,23 @@ std::optional<double> PitchEvaluator::tryCurveMidiAt(double t) const {
   return a.midiPitch + (b.midiPitch - a.midiPitch) * f;
 }
 
-bool PitchEvaluator::isTransitionAt(long long i, double t) const {
-  if (i < 0 || i + 1 >= (long long)N_.size()) return false;
-  const PitchNote& a = N_[(size_t)i];
-  const PitchNote& b = N_[(size_t)i + 1];
+bool PitchEvaluator::isTransitionAt(int64_t i, double t) const {
+  if (i < 0 || i + 1 >= static_cast<int64_t>(N_.size())) return false;
+  const PitchNote& a = N_[static_cast<size_t>(i)];
+  const PitchNote& b = N_[static_cast<size_t>(i) + 1];
   if (std::fabs(a.endSeconds - b.startSeconds) > 1e-9) return false;
   const double tR = a.endSeconds - rightOf(a);
   const double tL = b.startSeconds + leftOf(b);
   return tL > tR && t >= tR && t <= tL;
 }
 
-long long PitchEvaluator::findTransitionAt(double t) const {
-  long long i = 0, j = (long long)N_.size() - 1;
+int64_t PitchEvaluator::findTransitionAt(double t) const {
+  int64_t i = 0, j = static_cast<int64_t>(N_.size()) - 1;
   while (i < j) {
-    const long long mid = i + ((j - i) >> 1);
-    if (N_[(size_t)mid + 1].startSeconds + leftOf(N_[(size_t)mid + 1]) < t)
+    const int64_t mid = i + ((j - i) >> 1);
+    if (N_[static_cast<size_t>(mid) + 1].startSeconds +
+            leftOf(N_[static_cast<size_t>(mid) + 1]) <
+        t)
       i = mid + 1;
     else
       j = mid;
@@ -88,10 +91,10 @@ long long PitchEvaluator::findTransitionAt(double t) const {
 
 double PitchEvaluator::notePitchAtTime(double t) const {
   if (N_.empty()) return 60.0;
-  const long long i = findTransitionAt(t);
+  const int64_t i = findTransitionAt(t);
   if (i >= 0) {
-    const PitchNote& a = N_[(size_t)i];
-    const PitchNote& b = N_[(size_t)i + 1];
+    const PitchNote& a = N_[static_cast<size_t>(i)];
+    const PitchNote& b = N_[static_cast<size_t>(i) + 1];
     const double tR = a.endSeconds - rightOf(a);
     const double tL = b.startSeconds + leftOf(b);
     const double f = (t - tR) / (tL - tR);
@@ -110,20 +113,20 @@ double PitchEvaluator::notePitchAtTime(double t) const {
   return N_[std::min(lo, N_.size() - 1)].midi;
 }
 
-long long PitchEvaluator::findNativeTransitionAt(double sample,
-                                                 double sampleRate) const {
-  long long i = 0, j = (long long)N_.size() - 1;
+int64_t PitchEvaluator::findNativeTransitionAt(double sample,
+                                               double sampleRate) const {
+  int64_t i = 0, j = static_cast<int64_t>(N_.size()) - 1;
   while (i < j) {
-    const long long mid = i + ((j - i) >> 1);
-    const PitchNote& n2 = N_[(size_t)mid + 1];
+    const int64_t mid = i + ((j - i) >> 1);
+    const PitchNote& n2 = N_[static_cast<size_t>(mid) + 1];
     if (nativeRound((n2.startSeconds + leftOf(n2)) * sampleRate) < sample)
       i = mid + 1;
     else
       j = mid;
   }
-  if (i < 0 || i + 1 >= (long long)N_.size()) return -1;
-  const PitchNote& a = N_[(size_t)i];
-  const PitchNote& b = N_[(size_t)i + 1];
+  if (i < 0 || i + 1 >= static_cast<int64_t>(N_.size())) return -1;
+  const PitchNote& a = N_[static_cast<size_t>(i)];
+  const PitchNote& b = N_[static_cast<size_t>(i) + 1];
   if (std::fabs(a.endSeconds - b.startSeconds) > 1e-9) return -1;
   const double sR = nativeRound((a.endSeconds - rightOf(a)) * sampleRate);
   double sL = nativeRound((b.startSeconds + leftOf(b)) * sampleRate);
@@ -138,10 +141,10 @@ double PitchEvaluator::nativeNoteHertzAtSample(double sample,
                                                double sampleRate,
                                                double t) const {
   if (N_.empty()) return midiToHz(60);
-  const long long i = findNativeTransitionAt(sample, sampleRate);
+  const int64_t i = findNativeTransitionAt(sample, sampleRate);
   if (i < 0) return midiToHz(notePitchAtTime(t));
-  const PitchNote& a = N_[(size_t)i];
-  const PitchNote& b = N_[(size_t)i + 1];
+  const PitchNote& a = N_[static_cast<size_t>(i)];
+  const PitchNote& b = N_[static_cast<size_t>(i) + 1];
   const double sR = nativeRound((a.endSeconds - rightOf(a)) * sampleRate);
   double sL = nativeRound((b.startSeconds + leftOf(b)) * sampleRate);
   const double XN = 2;
@@ -180,16 +183,17 @@ std::optional<PitchTables> buildPitchTables(const PitchEvaluator& pitch,
   // Float64Array(sampleCount) 的 ToIndex 语义（批4d 定案）：
   //   NaN→0；[-1,0)（负小数）→0；负整数 → throw；> 2^53−1 → throw；其余截断。
   size_t n;
-  if (std::isnan(sampleCount))
+  if (std::isnan(sampleCount)) {
     n = 0;
-  else if (sampleCount < 0) {
+  } else if (sampleCount < 0) {
     if (std::trunc(sampleCount) == sampleCount)
       return std::nullopt;  // 负整数 throw
     n = 0;
-  } else if (sampleCount > 9007199254740991.0)
+  } else if (sampleCount > 9007199254740991.0) {
     return std::nullopt;
-  else
-    n = (size_t)std::trunc(sampleCount);
+  } else {
+    n = static_cast<size_t>(std::trunc(sampleCount));
+  }
 
   PitchTables out;
   out.phases.resize(n);
@@ -201,7 +205,7 @@ std::optional<PitchTables> buildPitchTables(const PitchEvaluator& pitch,
     const auto hzOpt = pitch.hertzAtSample(timelineStartSample + i, sampleRate);
     if (!hzOpt.has_value()) return std::nullopt;  // throw 传播（sampleRate<=0）
     const double hz = *hzOpt;
-    const size_t idx = (size_t)i;
+    const size_t idx = static_cast<size_t>(i);
     if (idx < n) {
       out.phases[idx] = phase;
       out.fundamentalHertz[idx] = hz;

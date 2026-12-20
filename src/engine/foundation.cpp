@@ -125,7 +125,7 @@ std::optional<std::vector<double>> readFoundationProbe(
     double sum = 0;
     for (size_t r = 0; r < 5; r++) {
       // w = (((r*(3+size) + 3 + i) % 3) == 1) ? SENTINEL : 1.0
-      const double w = ((double)((r * (3 + size) + 3 + i) % 3) == 1)
+      const double w = (static_cast<double>((r * (3 + size) + 3 + i) % 3) == 1)
                            ? FOUNDATION_SENTINEL
                            : 1.0;
       sum += (*probe)[r][i] / w;
@@ -160,7 +160,7 @@ std::optional<PhoneRecord> parseFoundationRecord(
     const double upper = values[cur++];
     if (!std::isfinite(amp) || !std::isfinite(lower) || !std::isfinite(upper))
       return std::nullopt;
-    rec.slots[(size_t)slot] =
+    rec.slots[static_cast<size_t>(slot)] =
         std::array<double, 6>{amp, lower, upper, 0, 0, flag ? 1.0 : 0.0};
   }
   if (cur != values.size()) return std::nullopt;

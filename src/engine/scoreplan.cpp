@@ -36,8 +36,8 @@ const char* IPA_EXTRA_SYMBOLS[] = {
 // JS String.prototype.trim()（域收敛：ASCII 空白）
 std::string jsTrim(const std::string& s) {
   size_t b = 0, e = s.size();
-  while (b < e && (unsigned char)s[b] <= ' ') b++;
-  while (e > b && (unsigned char)s[e - 1] <= ' ') e--;
+  while (b < e && static_cast<unsigned char>(s[b]) <= ' ') b++;
+  while (e > b && static_cast<unsigned char>(s[e - 1]) <= ' ') e--;
   return s.substr(b, e - b);
 }
 
@@ -64,7 +64,7 @@ bool containsAny(const std::string& s,
 // UTF-8 首 code point
 unsigned cpFirst(const std::string& s) {
   if (s.empty()) return 0;
-  unsigned cp = (unsigned char)s[0];
+  unsigned cp = static_cast<unsigned char>(s[0]);
   if (cp < 0x80) return cp;
   size_t len = 1;
   if ((cp & 0xE0) == 0xC0) {
@@ -78,7 +78,7 @@ unsigned cpFirst(const std::string& s) {
     len = 4;
   }
   for (size_t k = 1; k < len && k < s.size(); k++)
-    cp = (cp << 6) | ((unsigned char)s[k] & 0x3F);
+    cp = (cp << 6) | (static_cast<unsigned char>(s[k]) & 0x3F);
   return cp;
 }
 
@@ -250,7 +250,7 @@ std::vector<std::string> splitIpaSymbols(const std::optional<std::string>& str,
     } else {
       // s[i]：取当前位置一个 code point（BMP 域 = 一个 UTF-16 code unit）
       size_t len = 1;
-      const unsigned char c = (unsigned char)s[i];
+      const unsigned char c = static_cast<unsigned char>(s[i]);
       if ((c & 0xE0) == 0xC0)
         len = 2;
       else if ((c & 0xF0) == 0xE0)
@@ -348,7 +348,7 @@ const ExpanderGeo& expanderGeo() {
 bool isAffricateIpa(const std::string& ipa) {
   if (ipa.empty() || ipa[0] != 't') return false;
   if (ipa.size() == 1) return false;
-  const unsigned char c1 = (unsigned char)ipa[1];
+  const unsigned char c1 = static_cast<unsigned char>(ipa[1]);
   if (c1 < 0x80) return c1 == 's';  // ASCII 's'
   size_t len = 1;
   unsigned cp = c1;
@@ -360,7 +360,7 @@ bool isAffricateIpa(const std::string& ipa) {
     len = 3;
   }
   for (size_t k = 1; k < len && 1 + k < ipa.size(); k++)
-    cp = (cp << 6) | ((unsigned char)ipa[1 + k] & 0x3F);
+    cp = (cp << 6) | (static_cast<unsigned char>(ipa[1 + k]) & 0x3F);
   return cp == 0x0282 || cp == 0x0255 || cp == 0x0283;  // ʂ ɕ ʃ
 }
 
@@ -632,10 +632,12 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
     bool codaSwallowed = false;
     {
       std::vector<std::string> nextOnsetTypes;
-      if (next)
+      if (next) {
         if (auto tIt = o.onsetTypeById.find(next->id);
-            tIt != o.onsetTypeById.end())
+            tIt != o.onsetTypeById.end()) {
           nextOnsetTypes = tIt->second;
+        }
+      }
       bool nextClear = false;
       for (const std::string& t : nextOnsetTypes)
         if (containsAny(t,
@@ -676,15 +678,16 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
           nHasPlosive &&
           (!(LIMIT * 16000 > 0) || preAllShare * 16000 <= LIMIT * 16000 + 1e-6);
       double fricG = 0;
-      if (preAll)
+      if (preAll) {
         fricG = totalG;
-      else
+      } else {
         for (size_t i = 0; i < nGeos.size(); i++) {
           const std::string& tt = i < nTypes.size() ? nTypes[i] : std::string();
           if (containsAny(tt,
                           {"清摩擦音", "英语bglr清擦音", "破擦音", "爆破清音"}))
             fricG += nGeos[i];
         }
+      }
       if (totalG > 0) {
         if (fricG > 0) {
           // RESERVE_CLEAR=true（烘焙下一音符只留清声子段）+
@@ -745,8 +748,8 @@ std::vector<PhonemeSpan> buildPhonemeSeconds(
       nOverride = it->second;
     std::vector<double> nucNatural, nucStretch;
     std::vector<std::string> nucSym;
-    if (nOverride > 0 && (size_t)nOverride != nuclei.size()) {
-      for (size_t i = 0; i < (size_t)nOverride; i++) {
+    if (nOverride > 0 && static_cast<size_t>(nOverride) != nuclei.size()) {
+      for (size_t i = 0; i < static_cast<size_t>(nOverride); i++) {
         const SpecEntry* src = i < nuclei.size()
                                    ? nuclei[i]
                                    : (!nuclei.empty() ? nuclei[0] : nullptr);

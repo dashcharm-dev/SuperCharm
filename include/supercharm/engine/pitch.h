@@ -18,6 +18,7 @@
 //   buildPitchTables 的 sampleCount 为负整数或超 2^53−1（Float64Array 构造
 //   throw）。
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -64,9 +65,9 @@ class PitchEvaluator {
 
  private:
   std::optional<double> tryCurveMidiAt(double t) const;
-  bool isTransitionAt(long long i, double t) const;
-  long long findTransitionAt(double t) const;
-  long long findNativeTransitionAt(double sample, double sampleRate) const;
+  bool isTransitionAt(int64_t i, double t) const;
+  int64_t findTransitionAt(double t) const;
+  int64_t findNativeTransitionAt(double sample, double sampleRate) const;
   double nativeNoteHertzAtSample(double sample,
                                  double sampleRate,
                                  double t) const;

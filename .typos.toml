@@ -1,5 +1,7 @@
 [default.extend-words]
 arange = "arange"
+clens = "clens"
 ect = "ect"
 formant = "formant"
+nd = "nd"
 pn = "pn"

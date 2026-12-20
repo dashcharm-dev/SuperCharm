@@ -67,7 +67,7 @@ void fillOwner(std::vector<double>& owners,
     spanEndEx = stage.laneEndEx;
   }
   if (!hasSpan) return;
-  const double n = (double)owners.size();
+  const double n = static_cast<double>(owners.size());
   const double start = localSampleIndex(spanFirst, timelineStartSample, n);
   // localSampleIndex(endEx != null ? endEx : last + 1, ...)；endEx
   // 域内恒有限（0 也是值）
@@ -77,7 +77,7 @@ void fillOwner(std::vector<double>& owners,
                          : (stage.hasSidx ? stage.sidx : stage.i);
   for (double i = start; i < end; i++)
     if (i >= 0 && i < n)
-      owners[(size_t)i] = idx;  // JS Int32Array 越界写静默丢弃
+      owners[static_cast<size_t>(i)] = idx;  // JS Int32Array 越界写静默丢弃
 }
 
 std::vector<double> buildVoicedOwners(const std::vector<OwnerStage>& plans,
@@ -88,7 +88,7 @@ std::vector<double> buildVoicedOwners(const std::vector<OwnerStage>& plans,
   size_t n = 0;
   if (!std::isnan(sampleCount) && sampleCount > 0 &&
       sampleCount <= 9007199254740991.0)
-    n = (size_t)std::trunc(sampleCount);
+    n = static_cast<size_t>(std::trunc(sampleCount));
   std::vector<double> owners(n, -1.0);
   for (const auto& st : plans)
     fillOwner(owners, st, timelineStartSample == 0 ? 0 : timelineStartSample);

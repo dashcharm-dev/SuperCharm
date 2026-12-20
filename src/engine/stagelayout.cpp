@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 #include "supercharm/engine/planning.h"
@@ -32,9 +33,9 @@ bool placementNot3(const LayoutStageInput& s) {
 // Number(placement) || 0（数字原样；字符串 NaN → 0）
 double placementNumOr0(const LayoutStageInput& s) {
   double v = 0;
-  if (s.hasPlacementNum)
+  if (s.hasPlacementNum) {
     v = s.placementNum;
-  else if (s.hasPlacementStr) {
+  } else if (s.hasPlacementStr) {
     char* end = nullptr;
     v = std::strtod(s.placementStr.c_str(), &end);
     if (end == s.placementStr.c_str()) v = 0;  // NaN → 0
@@ -123,7 +124,7 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     borrowed[k] = std::move(sel);
   }
 
-  long long prevFT = -1;  // parts 里的 stage 下标（-1 = null）
+  int64_t prevFT = -1;  // parts 里的 stage 下标（-1 = null）
   bool prevFTTerminal = false;
 
   // pinnedAutonomousNoteIds(notes)
@@ -137,7 +138,8 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     p.hasStageCount = n.hasOriginalAcousticStageCount;
     p.originalAcousticStageCount = n.originalAcousticStageCount;
     p.hasStageArray = n.hasOriginalAcousticStagesArray;
-    p.originalAcousticStagesLength = (size_t)n.originalAcousticStagesLength;
+    p.originalAcousticStagesLength =
+        static_cast<size_t>(n.originalAcousticStagesLength);
     for (const auto& tm : n.phonemeTimingModes)
       if (tm.has_value()) p.phonemeTimingModes.push_back(*tm);
     pn.push_back(std::move(p));
@@ -187,15 +189,17 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     std::stable_sort(ownFTs.begin(), ownFTs.end(), [&](size_t a, size_t b) {
       return stages[a].indexInPlacement < stages[b].indexInPlacement;
     });
-    const long long ownFT = ownFTs.empty() ? -1 : (long long)ownFTs.back();
+    const int64_t ownFT =
+        ownFTs.empty() ? -1 : static_cast<int64_t>(ownFTs.back());
 
     // ownFT 是否位于本音符末（其后无 Core 段）
     bool ownFTTerminal = false;
     if (ownFT >= 0) {
       ownFTTerminal = true;
       for (size_t si : pool) {
-        if ((long long)si == ownFT || isFtPlacement(stages[si])) continue;
-        if (stages[si].i > stages[(size_t)ownFT].i) {
+        if (static_cast<int64_t>(si) == ownFT || isFtPlacement(stages[si]))
+          continue;
+        if (stages[si].i > stages[static_cast<size_t>(ownFT)].i) {
           ownFTTerminal = false;
           break;
         }
@@ -208,7 +212,7 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     };
     std::vector<Part> parts;
     double onsetEndMax = -INF_D;
-    if (prevFT >= 0) parts.push_back(Part{(size_t)prevFT, 0});
+    if (prevFT >= 0) parts.push_back(Part{static_cast<size_t>(prevFT), 0});
     {
       const double noteStartSample =
           (n.hasStartS ? n.startS : n.first / SR) * SR;
@@ -236,7 +240,7 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     for (size_t si : pool) {
       const LayoutStageInput& s = stages[si];
       if (isFtPlacement(s)) {
-        if ((long long)si == ownFT && !ownFTTerminal) {
+        if (static_cast<int64_t>(si) == ownFT && !ownFTTerminal) {
           cores.push_back(si);
           parts.push_back(Part{si, 2});
         }
@@ -247,14 +251,14 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
       if (s.codaStage) {
         // prevNonFt 在 pool 内回退（不是全 stages！）
         const LayoutStageInput* prevNonFt = nullptr;
-        long long posInPool = -1;
+        int64_t posInPool = -1;
         for (size_t q = 0; q < pool.size(); q++)
           if (pool[q] == si) {
-            posInPool = (long long)q;
+            posInPool = static_cast<int64_t>(q);
             break;
           }
-        for (long long q = posInPool - 1; q >= 0; q--) {
-          const LayoutStageInput& p2 = stages[pool[(size_t)q]];
+        for (int64_t q = posInPool - 1; q >= 0; q--) {
+          const LayoutStageInput& p2 = stages[pool[static_cast<size_t>(q)]];
           if (p2.isFollowingTransition || isFtPlacement(p2)) continue;
           prevNonFt = &p2;
           break;
@@ -283,7 +287,8 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
       st0.contEnd = (s.hasEndS ? s.endS : 0) * SR;
       st0.resolvedClear = true;
     }
-    if (ownFT >= 0 && ownFTTerminal) parts.push_back(Part{(size_t)ownFT, 1});
+    if (ownFT >= 0 && ownFTTerminal)
+      parts.push_back(Part{static_cast<size_t>(ownFT), 1});
 
     // note 边界（邻居 pinned → ResolvedBoundary）
     const bool prevPinned = k > 0 && isPinned(notes[k - 1].id);
@@ -392,12 +397,14 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     StState& st = state[s.i];
     if (st.hasContFirst && st.hasContEnd) continue;
     const LayoutNoteInput* nn = nullptr;
-    if (s.hasNote)
-      for (const auto& x : notes)
+    if (s.hasNote) {
+      for (const auto& x : notes) {
         if (x.id == s.note) {
           nn = &x;
           break;
         }
+      }
+    }
     // JS Number.isFinite(s.startS)：null/缺失 → false（这里 hasStartS
     // 即"是数字"）
     const double sStart =
@@ -428,12 +435,14 @@ std::optional<std::vector<LayoutOutItem>> buildStageLayout(
     Span samples{
         first, endEx - 1, st.contFirst, st.contEnd, endEx, endEx - first};
     const LayoutNoteInput* nn = nullptr;
-    if (s.hasNote)
-      for (const auto& x : notes)
+    if (s.hasNote) {
+      for (const auto& x : notes) {
         if (x.id == s.note) {
           nn = &x;
           break;
         }
+      }
+    }
     const bool hasNoteFirst = nn && std::isfinite(nn->first);
     LaneStage ls;
     ls.stageType = s.hasStageType ? s.stageType : std::string();

@@ -210,9 +210,9 @@ std::optional<VoicedChainOut> compileChain(
     // Number(noteSpanSamples) || (Number(noteDurationSeconds)||0)*sr
     double noteSpan = 0;
     if (first.noteSpanSamples.has_value() &&
-        std::isfinite(*first.noteSpanSamples) && *first.noteSpanSamples != 0)
+        std::isfinite(*first.noteSpanSamples) && *first.noteSpanSamples != 0) {
       noteSpan = *first.noteSpanSamples;
-    else {
+    } else {
       const double nd = (first.noteDurationSeconds.has_value() &&
                          std::isfinite(*first.noteDurationSeconds))
                             ? *first.noteDurationSeconds
@@ -330,8 +330,9 @@ std::optional<std::vector<VoicedChainOut>> compileVoicedChains(
             std::fmax(left.srcPhonemeIndex, right.srcPhonemeIndex);
         bool fallback = false;
         for (double k = lo; k < hi; k += 1) {
-          if (k != std::floor(k) || k < 0 || k >= (double)stages.size() ||
-              !stages[(size_t)k].hasOriginalStage) {
+          if (k != std::floor(k) || k < 0 ||
+              k >= static_cast<double>(stages.size()) ||
+              !stages[static_cast<size_t>(k)].hasOriginalStage) {
             fallback = true;
             break;
           }

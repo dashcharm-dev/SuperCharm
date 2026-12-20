@@ -3,6 +3,7 @@
 #include "supercharm/engine/buildplan.h"
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <set>
 
@@ -14,8 +15,6 @@ namespace {
 
 const double INF_D = std::numeric_limits<double>::infinity();
 const double NAN_D = std::numeric_limits<double>::quiet_NaN();
-
-double srOr(double sr) { return (sr != 0 && !std::isnan(sr)) ? sr : 16000; }
 
 // src.placement === 'FollowingTransition'（字符串型）
 bool placementIsFollowingTransition(const LayoutStageInput& s) {
@@ -100,9 +99,9 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
 
   // noteOrder：stages 顺序首次出现的 note（缺失 note → 空串占位）
   std::vector<std::string> noteOrder;
-  auto noteOrderIndexOf = [&](const std::string& note) -> long long {
+  auto noteOrderIndexOf = [&](const std::string& note) -> int64_t {
     for (size_t q = 0; q < noteOrder.size(); q++)
-      if (noteOrder[q] == note) return (long long)q;
+      if (noteOrder[q] == note) return static_cast<int64_t>(q);
     return -1;
   };
   for (const auto& s : opts.stages) {
@@ -114,9 +113,9 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
   for (const auto& s : opts.stages) {
     if (!s.ftFromSegment) continue;
     const std::string note = s.hasNote ? s.note : std::string();
-    const long long idx = noteOrderIndexOf(note);
-    if (idx >= 0 && (size_t)(idx + 1) < noteOrder.size())
-      platformNotes.insert(noteOrder[(size_t)(idx + 1)]);
+    const int64_t idx = noteOrderIndexOf(note);
+    if (idx >= 0 && static_cast<size_t>(idx + 1) < noteOrder.size())
+      platformNotes.insert(noteOrder[static_cast<size_t>(idx + 1)]);
   }
   // noteSamplesOf / noteEndOf
   std::map<std::string, double> noteSamplesOf, noteEndOf;
@@ -293,9 +292,9 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
       auto sfIt = stageFirstOf.find(st.note);
       if (sfIt == stageFirstOf.end() || st.samples.first != sfIt->second)
         continue;  // 只处理该 note 的首段擦音
-      const long long idx = noteOrderIndexOf(st.note);
+      const int64_t idx = noteOrderIndexOf(st.note);
       if (idx <= 0) continue;  // 行首无借位
-      const std::string prevId = noteOrder[(size_t)(idx - 1)];
+      const std::string prevId = noteOrder[static_cast<size_t>(idx - 1)];
       auto bIt = noteEndOf.find(prevId);
       auto pvIt = voicedEndOf.find(prevId);
       if (bIt == noteEndOf.end() || pvIt == voicedEndOf.end()) continue;
@@ -341,9 +340,9 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
       if (isFtStage(s)) {
         if (s.ftFromSegment) {
           const std::string note = s.hasNote ? s.note : std::string();
-          const long long idx = noteOrderIndexOf(note);
-          if (idx >= 0 && (size_t)(idx + 1) < noteOrder.size()) {
-            prevFtRightGeo[noteOrder[(size_t)(idx + 1)]] =
+          const int64_t idx = noteOrderIndexOf(note);
+          if (idx >= 0 && static_cast<size_t>(idx + 1) < noteOrder.size()) {
+            prevFtRightGeo[noteOrder[static_cast<size_t>(idx + 1)]] =
                 std::trunc(s.geo) - std::trunc(s.transGeo);
           }
         }
@@ -379,10 +378,11 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     for (auto& st : stages) {
       if (!st.hasSplitSample) continue;
       if (mapStageKind(symOfPlan(st)) != 6) continue;
-      const long long idx = noteOrderIndexOf(st.note);
-      const std::string nxt = (idx >= 0 && (size_t)(idx + 1) < noteOrder.size())
-                                  ? noteOrder[(size_t)(idx + 1)]
-                                  : std::string();
+      const int64_t idx = noteOrderIndexOf(st.note);
+      const std::string nxt =
+          (idx >= 0 && static_cast<size_t>(idx + 1) < noteOrder.size())
+              ? noteOrder[static_cast<size_t>(idx + 1)]
+              : std::string();
       const bool hasNxt = !nxt.empty();
       const double dNxt = hasNxt ? noteSamplesOr(nxt, 0.0) : 0.0;
       if (dNxt > 0) {
@@ -399,17 +399,18 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     if (s.ftFromSegment)
       hasEnabledFT.insert(s.hasNote ? s.note : std::string());
   auto attackFtMulNew = [&](const std::string& noteId) -> double {
-    long long idx = -1;
+    int64_t idx = -1;
     for (size_t q = 0; q < opts.notes.size(); q++)
       if (opts.notes[q].id == noteId) {
-        idx = (long long)q;
+        idx = static_cast<int64_t>(q);
         break;
       }
-    if (idx < 0 || (size_t)(idx + 1) >= opts.notes.size()) return 1.5;
-    const double d0 =
-        opts.notes[(size_t)idx].end - opts.notes[(size_t)idx].first;
-    const double d1 =
-        opts.notes[(size_t)(idx + 1)].end - opts.notes[(size_t)(idx + 1)].first;
+    if (idx < 0 || static_cast<size_t>(idx + 1) >= opts.notes.size())
+      return 1.5;
+    const double d0 = opts.notes[static_cast<size_t>(idx)].end -
+                      opts.notes[static_cast<size_t>(idx)].first;
+    const double d1 = opts.notes[static_cast<size_t>(idx + 1)].end -
+                      opts.notes[static_cast<size_t>(idx + 1)].first;
     if (!(d0 > 0) || !(d1 > 0)) return 1.5;
     return std::fmax(1.25, d1 / (2 * d0) + 1);
   };

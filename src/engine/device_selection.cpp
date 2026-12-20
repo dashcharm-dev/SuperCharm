@@ -56,9 +56,9 @@ std::vector<ins::Place> select_devices(const std::string& spec) {
           "\"; expected gpu:<index>, for example gpu:0");
     }
     size_t consumed = 0;
-    long index = 0;
+    int64_t index = 0;
     try {
-      index = std::stol(index_text, &consumed);
+      index = static_cast<int64_t>(std::stoll(index_text, &consumed));
     } catch (const std::exception&) {
       throw std::invalid_argument(
           "invalid GPU index in --device value \"" + spec +

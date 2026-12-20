@@ -25,12 +25,16 @@ static double interp(
 static bool fillMissingEnvelopeSamples(std::vector<double>& out) {
   for (size_t i = 0; i < out.size(); i++) {
     if (!std::isnan(out[i])) continue;
-    int64_t p = (int64_t)i - 1;
-    while (p >= 0 && std::isnan(out[(size_t)p])) p--;
+    int64_t p = static_cast<int64_t>(i) - 1;
+    while (p >= 0 && std::isnan(out[static_cast<size_t>(p)])) p--;
     size_t q = i + 1;
     while (q < out.size() && std::isnan(out[q])) q++;
     if (p < 0 || q >= out.size()) return false;  // 端点缺失抛
-    out[i] = interp(out[(size_t)p], out[q], (double)p, (double)q, (double)i);
+    out[i] = interp(out[static_cast<size_t>(p)],
+                    out[q],
+                    static_cast<double>(p),
+                    static_cast<double>(q),
+                    static_cast<double>(i));
   }
   return true;
 }
@@ -50,11 +54,11 @@ std::optional<std::vector<double>> rasterizeEnvelope(
   const double count = lastSample - firstSample + 1;
   if (count > 2147483647) return std::nullopt;
   const double NaN = std::numeric_limits<double>::quiet_NaN();
-  std::vector<double> out((size_t)count, NaN);
+  std::vector<double> out(static_cast<size_t>(count), NaN);
   const double span = lastSample - firstSample;
   auto setOut = [&](double idx, double v) {
-    if (idx < 0 || idx >= (double)out.size()) return;
-    out[(size_t)idx] = v;
+    if (idx < 0 || idx >= static_cast<double>(out.size())) return;
+    out[static_cast<size_t>(idx)] = v;
   };
   for (size_t seg = 1; seg < anchors.size(); seg++) {
     const EnvAnchor& a = anchors[seg - 1];
@@ -79,7 +83,7 @@ std::optional<std::vector<double>> rasterizeEnvelope(
       if (!xi.has_value()) return std::nullopt;
       if (*xi >= sx0 && *xi < sx1) setOut(*xi - firstSample, pt[1]);
     }
-    if (seg == anchors.size() - 1) out[(size_t)count - 1] = b.Y;
+    if (seg == anchors.size() - 1) out[static_cast<size_t>(count) - 1] = b.Y;
   }
   if (!fillMissingEnvelopeSamples(out)) return std::nullopt;
   return out;
@@ -133,7 +137,8 @@ std::optional<std::vector<double>> buildSourceEnvelopeCurve(
     const std::string& curvePortion) {
   const double count = span.last - span.first + 1;
   if (count <= 0) return std::vector<double>{};
-  if (anchors.size() < 2) return std::vector<double>((size_t)count, 1.0);
+  if (anchors.size() < 2)
+    return std::vector<double>(static_cast<size_t>(count), 1.0);
   return rasterizeOriginalEnvelope(anchors, curvePortion, span);
 }
 
@@ -149,13 +154,13 @@ void fillConstant(std::vector<double>& output,
                   const Span& span,
                   double timelineStartSample,
                   double value) {
-  const double start =
-      localSampleIndex(span.first, timelineStartSample, (double)output.size());
-  const double end =
-      localSampleIndex(span.endEx, timelineStartSample, (double)output.size());
+  const double start = localSampleIndex(
+      span.first, timelineStartSample, static_cast<double>(output.size()));
+  const double end = localSampleIndex(
+      span.endEx, timelineStartSample, static_cast<double>(output.size()));
   for (double i = start; i < end; i++) {
-    const double cur = output[(size_t)i];
-    output[(size_t)i] = cur > value ? cur : value;
+    const double cur = output[static_cast<size_t>(i)];
+    output[static_cast<size_t>(i)] = cur > value ? cur : value;
   }
 }
 
@@ -204,25 +209,25 @@ std::optional<std::vector<double>> fillOriginalVoicedEdge(
   double outLen = 0;
   if (quadUsable) {
     if (!lenOk(n, outLen)) return std::nullopt;
-    raster.assign((size_t)outLen, 0.0);
+    raster.assign(static_cast<size_t>(outLen), 0.0);
     const double a = std::isfinite(quad->a) ? quad->a : 0;
     const double c = std::isfinite(quad->c) ? quad->c : 0;
     for (double i = 0; i < n; i++) {
       const double x = n <= 1 ? 1.0 : i / (n - 1);
-      if ((size_t)i < raster.size())
-        raster[(size_t)i] = a + quad->b * x + c * x * x;
+      if (static_cast<size_t>(i) < raster.size())
+        raster[static_cast<size_t>(i)] = a + quad->b * x + c * x * x;
     }
   } else if (cosRel) {
     if (!lenOk(n, outLen)) return std::nullopt;
-    raster.assign((size_t)outLen, 0.0);
+    raster.assign(static_cast<size_t>(outLen), 0.0);
     for (double i = 0; i < n; i++) {
       const double x = edgeX(i, n);
-      if ((size_t)i < raster.size())
-        raster[(size_t)i] = (1.0 + std::cos(PI_D * x)) / 2.0;
+      if (static_cast<size_t>(i) < raster.size())
+        raster[static_cast<size_t>(i)] = (1.0 + std::cos(PI_D * x)) / 2.0;
     }
   } else if (sinAtk) {
     if (!lenOk(n, outLen)) return std::nullopt;
-    raster.assign((size_t)outLen, 0.0);
+    raster.assign(static_cast<size_t>(outLen), 0.0);
     const double APOW =
         (shape && shape->hasAttackPow && std::isfinite(shape->attackPow) &&
          shape->attackPow > 0)
@@ -230,8 +235,9 @@ std::optional<std::vector<double>> fillOriginalVoicedEdge(
             : 1.0;
     for (double i = 0; i < n; i++) {
       const double x = edgeX(i, n);
-      if ((size_t)i < raster.size())
-        raster[(size_t)i] = std::pow(std::sin(PI_D / 2.0 * x), APOW);
+      if (static_cast<size_t>(i) < raster.size())
+        raster[static_cast<size_t>(i)] =
+            std::pow(std::sin(PI_D / 2.0 * x), APOW);
     }
   } else {
     auto r = rasterizeEnvelope(anchors, span.first, span.last);
@@ -239,11 +245,12 @@ std::optional<std::vector<double>> fillOriginalVoicedEdge(
     raster = std::move(*r);
   }
   for (size_t i = 0; i < raster.size(); i++) {
-    const double g = span.first + (double)i - timelineStartSample;
-    if (g >= 0 && g < (double)output.size() && g == std::floor(g)) {
+    const double g = span.first + static_cast<double>(i) - timelineStartSample;
+    if (g >= 0 && g < static_cast<double>(output.size()) &&
+        g == std::floor(g)) {
       const double v = raster[i];
       const double cl = v < 0 ? 0 : v > 1 ? 1 : v;
-      output[(size_t)g] = cl;
+      output[static_cast<size_t>(g)] = cl;
     }
   }
   return output;
@@ -254,10 +261,11 @@ void fillSourceChainEnvelope(std::vector<double>& output,
                              double globalEndExclusive,
                              double timelineStartSample,
                              double sampleRate) {
-  const double i0 =
-      localSampleIndex(globalFirst, timelineStartSample, (double)output.size());
-  const double i1 = localSampleIndex(
-      globalEndExclusive, timelineStartSample, (double)output.size());
+  const double i0 = localSampleIndex(
+      globalFirst, timelineStartSample, static_cast<double>(output.size()));
+  const double i1 = localSampleIndex(globalEndExclusive,
+                                     timelineStartSample,
+                                     static_cast<double>(output.size()));
   const double count = i1 - i0;
   if (count <= 0) return;
   const double rampIn =
@@ -268,7 +276,7 @@ void fillSourceChainEnvelope(std::vector<double>& output,
   for (double i = i0; i < i1; i++) {
     const double a = (i - i0 + 1) / rampIn;
     const double b = (i1 - i) / rampOut;
-    output[(size_t)i] = std::fmin(1.0, a) * std::fmin(1.0, b);
+    output[static_cast<size_t>(i)] = std::fmin(1.0, a) * std::fmin(1.0, b);
   }
 }
 
@@ -351,12 +359,12 @@ std::optional<std::vector<double>> fillOriginalClearEnvelope(
   auto raster = rasterizeOriginalEnvelope(anchors, portion, *span);
   if (!raster.has_value()) return std::nullopt;
   for (size_t i = 0; i < raster->size(); i++) {
-    const double g = span->first + (double)i - timelineStartSample;
-    if (g < 0 || g >= (double)output.size()) continue;
+    const double g = span->first + static_cast<double>(i) - timelineStartSample;
+    if (g < 0 || g >= static_cast<double>(output.size())) continue;
     const double v = (*raster)[i];
     const double cl = v > 0 ? v : 0;
-    const double cur = output[(size_t)g];
-    output[(size_t)g] = cur > cl ? cur : cl;
+    const double cur = output[static_cast<size_t>(g)];
+    output[static_cast<size_t>(g)] = cur > cl ? cur : cl;
   }
   return output;
 }
