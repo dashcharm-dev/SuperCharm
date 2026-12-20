@@ -98,27 +98,31 @@ void DeviceBatcher::run() {
           total_rows += rows;
           ++index;
         }
-        std::vector<double> combined_rows;
-        std::vector<double> combined_weights;
-        combined_rows.reserve(total_rows);
-        std::size_t total_weight_values = 0;
-        for (const auto& task : chunk) {
-          total_weight_values += task->weights.size();
-        }
-        combined_weights.reserve(total_weight_values);
-        for (const auto& task : chunk) {
-          combined_rows.insert(combined_rows.end(),
-                               std::make_move_iterator(task->rows.begin()),
-                               std::make_move_iterator(task->rows.end()));
-          combined_weights.insert(
-              combined_weights.end(),
-              std::make_move_iterator(task->weights.begin()),
-              std::make_move_iterator(task->weights.end()));
-        }
         std::vector<double> values;
         std::exception_ptr error;
         try {
-          values = model.sample_at_rows(combined_rows, combined_weights);
+          if (chunk.size() == 1) {
+            values = model.sample_at_rows(chunk[0]->rows, chunk[0]->weights);
+          } else {
+            std::vector<double> combined_rows;
+            std::vector<double> combined_weights;
+            combined_rows.reserve(total_rows);
+            std::size_t total_weight_values = 0;
+            for (const auto& task : chunk) {
+              total_weight_values += task->weights.size();
+            }
+            combined_weights.reserve(total_weight_values);
+            for (const auto& task : chunk) {
+              combined_rows.insert(combined_rows.end(),
+                                   std::make_move_iterator(task->rows.begin()),
+                                   std::make_move_iterator(task->rows.end()));
+              combined_weights.insert(
+                  combined_weights.end(),
+                  std::make_move_iterator(task->weights.begin()),
+                  std::make_move_iterator(task->weights.end()));
+            }
+            values = model.sample_at_rows(combined_rows, combined_weights);
+          }
           if (values.size() != total_rows) {
             throw std::runtime_error("timbre response evaluator returned " +
                                      std::to_string(values.size()) +

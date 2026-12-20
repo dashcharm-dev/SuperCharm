@@ -241,54 +241,70 @@ void accumulate_harmonic_bands(const double* wave,
   const int i_var13 = half_window;
   const double d_var20 = 1.0 / (static_cast<double>(n) * 0.5);
   const int bin_count = end_bin - start_bin + 1;
-  for (int block = 0; block < 80; ++block) {
-    const int center = i_var10 / 2 + block * i_var10;
-    const int row_start = center - i_var13 + 1;
+  const int first_band = (start_bin * 8000) / n;
+  const int last_band = (end_bin * 8000) / n;
+#pragma omp parallel for schedule(dynamic, 1)
+  for (int band = first_band; band <= last_band; ++band) {
+    if (!contains_band(selected_bands, selected_count, band)) {
+      continue;
+    }
+    int first_bi = -1;
+    int last_bi = -1;
     for (int bi = 0; bi < bin_count; ++bi) {
-      const int bin = start_bin + bi;
-      const int band = (bin * 8000) / n;
-      if (!contains_band(selected_bands, selected_count, band)) {
-        continue;
-      }
-      double* band_column =
-          band_matrix + static_cast<size_t>(band) * static_cast<size_t>(rows);
-      const size_t base = static_cast<size_t>(bi) * static_cast<size_t>(n);
-      const double* cos_row = cos_table + base;
-      const double* sin_row = sin_table + base;
-      double real = 0.0;
-      double imag = 0.0;
-      int idx = wrap_row(row_start, rows);
-      for (int k = 0; k < n; ++k) {
-        const double sample_val = hann[k] * wave[static_cast<size_t>(idx)];
-        real += sample_val * cos_row[k];
-        imag += sample_val * sin_row[k];
-        ++idx;
-        if (idx == rows) {
-          idx = 0;
+      if (((start_bin + bi) * 8000) / n == band) {
+        if (first_bi < 0) {
+          first_bi = bi;
         }
+        last_bi = bi;
       }
-      const double mag = std::sqrt(real * real + imag * imag);
-      double phase = 0.0;
-      if (mag != 0.0) {
-        phase = std::acos(real / mag);
-        if (imag < 0.0) {
-          phase = kTwoPi - phase;
+    }
+    if (first_bi < 0) {
+      continue;
+    }
+    double* band_column =
+        band_matrix + static_cast<size_t>(band) * static_cast<size_t>(rows);
+    for (int block = 0; block < 80; ++block) {
+      const int center = i_var10 / 2 + block * i_var10;
+      const int row_start = center - i_var13 + 1;
+      for (int bi = first_bi; bi <= last_bi; ++bi) {
+        const size_t base = static_cast<size_t>(bi) * static_cast<size_t>(n);
+        const double* cos_row = cos_table + base;
+        const double* sin_row = sin_table + base;
+        double real = 0.0;
+        double imag = 0.0;
+        int idx = wrap_row(row_start, rows);
+        for (int k = 0; k < n; ++k) {
+          const double sample_val = hann[k] * wave[static_cast<size_t>(idx)];
+          real += sample_val * cos_row[k];
+          imag += sample_val * sin_row[k];
+          ++idx;
+          if (idx == rows) {
+            idx = 0;
+          }
         }
-      }
-      const double amp_factor = (d_var20 * mag) / static_cast<double>(a4);
-      if (amp_factor == 0.0) {
-        continue;
-      }
-      const double cos_phase = std::cos(phase);
-      const double sin_phase = std::sin(phase);
-      idx = wrap_row(row_start, rows);
-      for (int k = 0; k < n; ++k) {
-        const double cos_angle =
-            cos_phase * cos_row[k] + sin_phase * sin_row[k];
-        band_column[idx] += cos_angle * amp_factor;
-        ++idx;
-        if (idx == rows) {
-          idx = 0;
+        const double mag = std::sqrt(real * real + imag * imag);
+        double phase = 0.0;
+        if (mag != 0.0) {
+          phase = std::acos(real / mag);
+          if (imag < 0.0) {
+            phase = kTwoPi - phase;
+          }
+        }
+        const double amp_factor = (d_var20 * mag) / static_cast<double>(a4);
+        if (amp_factor == 0.0) {
+          continue;
+        }
+        const double cos_phase = std::cos(phase);
+        const double sin_phase = std::sin(phase);
+        idx = wrap_row(row_start, rows);
+        for (int k = 0; k < n; ++k) {
+          const double cos_angle =
+              cos_phase * cos_row[k] + sin_phase * sin_row[k];
+          band_column[idx] += cos_angle * amp_factor;
+          ++idx;
+          if (idx == rows) {
+            idx = 0;
+          }
         }
       }
     }

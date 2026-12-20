@@ -76,6 +76,8 @@ void fillVocalBandWeights(std::vector<double>& weights,
   std::fill(weights.begin(), weights.end(), 0.0);
   const double scale = fundamental_hz / ref_f0;
   const double eff_mult = row_mult > 1 ? row_mult : 1;
+  int touched_lo = static_cast<int>(weights.size());
+  int touched_hi = -1;
   const size_t slot_count = std::max(start_slots.size(), end_slots.size());
   for (size_t i = 0; i < slot_count; i++) {
     const std::optional<Slot3> slot_a =
@@ -113,34 +115,57 @@ void fillVocalBandWeights(std::vector<double>& weights,
                 high * tract_scale,
                 scale,
                 controls.formantWidth,
-                fixed_weights);
+                fixed_weights,
+                &touched_lo,
+                &touched_hi);
   }
   constexpr double kFilterStrength = 2.0;
-  for (size_t b = 0; b < weights.size(); b++) {
-    const double center_hz =
-        frequencyGridHz(static_cast<int>(b)) * scale * eff_mult;
-    if (center_hz > 8000) {
-      weights[b] = 0;
-      continue;
+  const double band_scale = scale * eff_mult;
+  if (touched_hi >= touched_lo) {
+    const bool use_array_filter =
+        !gains.isNull && !gains.harmonic && !controls.filterFollowsFrequency;
+    const double* gain_array =
+        use_array_filter && !gains.arr.empty() ? gains.arr.data() : nullptr;
+    const double gain_count =
+        gain_array != nullptr ? static_cast<double>(gains.arr.size()) : 0.0;
+    const double last_gain_index = gain_count > 0 ? gain_count - 1 : 0;
+    for (int b = touched_lo; b <= touched_hi; ++b) {
+      double& weight = weights[static_cast<size_t>(b)];
+      if (weight <= 0) {
+        continue;
+      }
+      const double center_hz = frequencyGridHz(b) * band_scale;
+      if (center_hz > 8000) {
+        weight = 0;
+        continue;
+      }
+      double gain;
+      if (!gains.isNull && gains.harmonic) {
+        gain = 1 + evalFilterCurve(
+                       gains.points,
+                       fundamental_hz > 0 ? center_hz / fundamental_hz : 0);
+      } else if (controls.filterFollowsFrequency) {
+        gain = 1;
+      } else if (gain_array != nullptr) {
+        double band = scale * static_cast<double>(b);
+        if (band < 0.0) {
+          band = 0.0;
+        } else if (band > last_gain_index) {
+          band = last_gain_index;
+        }
+        const double i0 = std::floor(band);
+        const double i1 = std::fmin(last_gain_index, i0 + 1);
+        gain = gain_array[static_cast<size_t>(i0)] +
+               (gain_array[static_cast<size_t>(i1)] -
+                gain_array[static_cast<size_t>(i0)]) *
+                   (band - i0);
+      } else {
+        gain = 1;
+      }
+      gain = 1 + kFilterStrength * (gain - 1);
+      const double filtered = weight * gain;
+      weight = filtered < 1e-8 ? 0 : filtered;
     }
-    if (weights[b] <= 0) {
-      continue;
-    }
-    double gain;
-    if (!gains.isNull && gains.harmonic) {
-      gain = 1 + evalFilterCurve(
-                     gains.points,
-                     fundamental_hz > 0 ? center_hz / fundamental_hz : 0);
-    } else if (controls.filterFollowsFrequency) {
-      gain = 1;
-    } else if (!gains.isNull) {
-      gain =
-          sampleNativeTimbreFilter(gains.arr, scale * static_cast<double>(b));
-    } else {
-      gain = 1;
-    }
-    gain = 1 + kFilterStrength * (gain - 1);
-    weights[b] = weights[b] * gain < 1e-8 ? 0 : weights[b] * gain;
   }
   applyLowHarmonicRetention(weights,
                             ref_f0,

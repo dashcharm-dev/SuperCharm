@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "insight/insight.h"
+#include "insight/ops/indexing.h"
 #include "supercharm/engine/fricative_timbre_generator.h"
 #include "supercharm/engine/timbre_curves.h"
 #include "supercharm/engine/vocal_timbre_generator.h"
@@ -75,8 +76,30 @@ TimbreModel TimbreModel::from_fricative_source(const std::string& source_path,
 
 double TimbreModel::sample_normalized_row(double row_f,
                                           const double* band_weights) const {
-  const std::vector<double> weights(
-      band_weights, band_weights + static_cast<size_t>(info_.cols));
+  const int64_t rows = info_.rows;
+  const int64_t cols = info_.cols;
+  const double rows_d = static_cast<double>(rows);
+  if (place_.is_cpu()) {
+    if (std::isnan(row_f) || cols <= 0) return 0.0;
+    if (row_f < 0.0 || row_f >= rows_d) {
+      row_f = std::fmod(row_f, rows_d);
+      if (row_f < 0.0) row_f += rows_d;
+    }
+    const int64_t lo = static_cast<int64_t>(std::floor(row_f));
+    const int64_t hi = lo + 1 == rows ? 0 : lo + 1;
+    const double frac = row_f - static_cast<double>(lo);
+    const double* row_lo = dense_matrix_.data<double>() +
+                           static_cast<size_t>(lo) * static_cast<size_t>(cols);
+    const double* row_hi = dense_matrix_.data<double>() +
+                           static_cast<size_t>(hi) * static_cast<size_t>(cols);
+    double sum = 0.0;
+    for (int64_t j = 0; j < cols; ++j) {
+      sum += (row_lo[j] + (row_hi[j] - row_lo[j]) * frac) * band_weights[j];
+    }
+    return sum;
+  }
+  const std::vector<double> weights(band_weights,
+                                    band_weights + static_cast<size_t>(cols));
   const std::vector<double> values = sample_normalized_rows({row_f}, weights);
   return values[0];
 }
@@ -118,34 +141,67 @@ std::vector<double> TimbreModel::sample_normalized_rows(
   if (n == 0) {
     return {};
   }
+  if (place_.is_cpu()) {
+    const int64_t rows = info_.rows;
+    const double rows_d = static_cast<double>(rows);
+    const double* matrix = dense_matrix_.data<double>();
+    std::vector<double> result(n, 0.0);
+#pragma omp parallel for schedule(static)
+    for (int64_t i = 0; i < static_cast<int64_t>(n); ++i) {
+      double row_f = row_positions[static_cast<size_t>(i)];
+      if (std::isnan(row_f)) {
+        result[static_cast<size_t>(i)] = 0.0;
+        continue;
+      }
+      if (row_f < 0.0 || row_f >= rows_d) {
+        row_f = std::fmod(row_f, rows_d);
+        if (row_f < 0.0) row_f += rows_d;
+      }
+      const int64_t lo = static_cast<int64_t>(std::floor(row_f));
+      const int64_t hi = lo + 1 == rows ? 0 : lo + 1;
+      const double frac = row_f - static_cast<double>(lo);
+      const double* row_lo = matrix + static_cast<size_t>(lo) * cols;
+      const double* row_hi = matrix + static_cast<size_t>(hi) * cols;
+      const double* weights_i =
+          band_weights.data() + static_cast<size_t>(i) * cols;
+      double sum = 0.0;
+      for (size_t j = 0; j < cols; ++j) {
+        sum += (row_lo[j] + (row_hi[j] - row_lo[j]) * frac) * weights_i[j];
+      }
+      result[static_cast<size_t>(i)] = sum;
+    }
+    return result;
+  }
   const int64_t ni = static_cast<int64_t>(n);
   const int64_t cols64 = static_cast<int64_t>(cols);
-  const auto f64_scalar = [&](double value) {
-    return ins::full(ins::Shape({1}), value, ins::DType::F64, place_);
-  };
-  ins::Array row_f =
-      ins::to_array(row_positions, ins::Shape({ni}), ins::DType::F64, place_);
+  const int64_t rows = info_.rows;
+  const double rows_d = static_cast<double>(rows);
+  std::vector<int64_t> lo_index(n, 0);
+  std::vector<int64_t> hi_index(n, 0);
+  std::vector<double> fractions(n, 0.0);
+  for (size_t i = 0; i < n; ++i) {
+    double row_f = row_positions[i];
+    if (std::isnan(row_f)) row_f = 0.0;
+    if (row_f < 0.0 || row_f >= rows_d) {
+      row_f = std::fmod(row_f, rows_d);
+      if (row_f < 0.0) row_f += rows_d;
+    }
+    const int64_t lo = static_cast<int64_t>(std::floor(row_f));
+    lo_index[i] = lo;
+    hi_index[i] = lo + 1 == rows ? 0 : lo + 1;
+    fractions[i] = row_f - static_cast<double>(lo);
+  }
+  const ins::Array lo_arr =
+      ins::to_array(lo_index, ins::Shape({ni}), ins::DType::I64, place_);
+  const ins::Array hi_arr =
+      ins::to_array(hi_index, ins::Shape({ni}), ins::DType::I64, place_);
+  const ins::Array frac_arr =
+      ins::to_array(fractions, ins::Shape({ni}), ins::DType::F64, place_);
   const ins::Array weights = ins::to_array(
       band_weights, ins::Shape({ni, cols64}), ins::DType::F64, place_);
-  const ins::Array row_count_v = f64_scalar(static_cast<double>(info_.rows));
-  row_f = row_f - ins::floor(row_f / row_count_v) * row_count_v;
-  const ins::Array lo = ins::floor(row_f);
-  const ins::Array frac = row_f - lo;
-  ins::Array hi = lo + f64_scalar(1.0);
-  hi = hi - ins::floor(hi / row_count_v) * row_count_v;
-  const ins::Array zero_idx_col =
-      ins::zeros(ins::Shape({1, cols64}), ins::DType::I64, place_);
-  const ins::Array idx_lo =
-      ins::reshape(ins::cast(lo, ins::DType::I64), ins::Shape({ni, 1})) +
-      zero_idx_col;
-  const ins::Array idx_hi =
-      ins::reshape(ins::cast(hi, ins::DType::I64), ins::Shape({ni, 1})) +
-      zero_idx_col;
-  const ins::Array v_lo = ins::gather(dense_matrix_, 0, idx_lo);
-  const ins::Array v_hi = ins::gather(dense_matrix_, 0, idx_hi);
-  const ins::Array pred =
-      v_lo + (v_hi - v_lo) * ins::reshape(frac, ins::Shape({ni, 1}));
-  const ins::Array result = ins::sum(pred * weights, 1).to(ins::CPUPlace());
+  const ins::Array result =
+      ins::row_lerp_dot(dense_matrix_, lo_arr, hi_arr, frac_arr, weights)
+          .to(ins::CPUPlace());
   const double* data = result.data<double>();
   return std::vector<double>(data, data + n);
 }

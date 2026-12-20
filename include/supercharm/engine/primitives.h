@@ -59,7 +59,9 @@ void addInterval(std::vector<double>& weights,
                  double upperHz,
                  double scale,
                  double formantWidth,
-                 bool fixedLength = false);
+                 bool fixedLength = false,
+                 int* touched_lo = nullptr,
+                 int* touched_hi = nullptr);
 
 // ---------- §4.1 morph / 槽字段 ----------
 double cubicUnit(double c1, double c2, double t);

@@ -3,6 +3,7 @@
 #define _USE_MATH_DEFINES
 #include "supercharm/engine/primitives.h"
 
+#include <array>
 #include <cmath>
 
 namespace supercharm::engine {
@@ -27,7 +28,19 @@ double edgeWidthHz(double fw) { return 195 + 1005 * extraWidth(fw); }
 
 double frequencyGridHz(int i) { return 8 * (static_cast<double>(i) + 0.5); }
 
-double edgeWindow(int k) { return std::cos((M_PI * k) / 50000); }
+double edgeWindow(int k) {
+  if (k >= 0 && k < 50000) {
+    static const std::array<double, 50000> kTable = [] {
+      std::array<double, 50000> table{};
+      for (int i = 0; i < 50000; ++i) {
+        table[static_cast<size_t>(i)] = std::cos((M_PI * i) / 50000);
+      }
+      return table;
+    }();
+    return kTable[static_cast<size_t>(k)];
+  }
+  return std::cos((M_PI * k) / 50000);
+}
 
 double frequencyToBandIndex(double f) { return roundHalfAway(f / 8 - 0.5); }
 
@@ -46,48 +59,57 @@ void addInterval(std::vector<double>& weights,
                  double upperHz,
                  double scale,
                  double formantWidth,
-                 bool fixedLength) {
+                 bool fixedLength,
+                 int* touched_lo,
+                 int* touched_hi) {
   if (!std::isfinite(amp) || !std::isfinite(lowerHz) || !std::isfinite(upperHz))
     return;
   if (!(scale > 0) || upperHz < lowerHz) return;
   if (amp == 0 || lowerHz > 8000 || upperHz < 0) return;
   const double loD = frequencyToBandIndex(lowerHz / scale);
-  const double lo =
-      loD > 0 ? loD : 0;  // Math.max(0, ...)（frequencyToBandIndex 输出可为负）
+  const double loClamped =
+      loD > 0 ? loD : 0.0;  // Math.max(0, ...)（输出可为负）
   const double hiD = frequencyToBandIndex(std::fmin(8000, upperHz) / scale);
-  const double hi = hiD < 999 ? hiD : 999;
+  const double hiClamped = hiD < 999 ? hiD : 999.0;
+  const int lo = static_cast<int>(loClamped);
+  const int hi = static_cast<int>(hiClamped);
   if (lo >= 1000 || hi < 0 || hi < lo) return;
 
   // JS 数组自动扩容语义：写入前补零到 1000（Float64Array=fixedLength
   // 时越界写丢弃、不扩容）
-  if (!fixedLength) {
-    if (weights.size() < 1000) weights.resize(1000, 0.0);
+  if (!fixedLength && weights.size() < 1000) {
+    weights.resize(1000, 0.0);
   }
-  // fixedLength 下 j 落在 [0, size) 才写；扩容模式 j ≤ 999 < 1000 恒安全
-  auto put = [&](double j, double v) {
-    if (j < 0) return;
-    const size_t idx = static_cast<size_t>(j);
-    if (fixedLength && idx >= weights.size()) return;
-    weights[idx] += v;
+  const int weight_limit =
+      fixedLength ? static_cast<int>(weights.size()) : 1000000;
+  auto put = [&](int idx, double v) {
+    if (idx < 0 || idx >= weight_limit) return;
+    weights[static_cast<size_t>(idx)] += v;
+    if (touched_lo != nullptr && idx < *touched_lo) {
+      *touched_lo = idx;
+    }
+    if (touched_hi != nullptr && idx > *touched_hi) {
+      *touched_hi = idx;
+    }
   };
 
-  for (double j = lo; j <= hi; j++) put(j, amp);
+  for (int j = lo; j <= hi; ++j) put(j, amp);
 
   const double ew = edgeWidthHz(formantWidth);
-  const double leftHz = scale * frequencyGridHz(static_cast<int>(lo)) - ew;
+  const double leftHz = scale * frequencyGridHz(lo) - ew;
   const double idx4 = frequencyToBandIndex(leftHz / scale);
   const double leftFloor = leftHz > 0 ? leftHz : 0;
   const double idx5Raw = frequencyToBandIndex(leftFloor / scale);
-  const double idx5 = idx5Raw > 0 ? idx5Raw : 0;
-  for (double j = idx5; j < lo; j++) {
+  const int idx5 = idx5Raw > 0 ? static_cast<int>(idx5Raw) : 0;
+  for (int j = idx5; j < lo; ++j) {
     const double k = mapInteger(49999, 0, idx4 - 1, lo, j);
     put(j, amp * ((edgeWindow(static_cast<int>(k)) + 1) * 0.5));
   }
-  const double rightHz = scale * frequencyGridHz(static_cast<int>(hi)) + ew;
+  const double rightHz = scale * frequencyGridHz(hi) + ew;
   const double idx7 = frequencyToBandIndex(rightHz / scale);
   const double idx8Raw = frequencyToBandIndex(std::fmin(8000, rightHz) / scale);
-  const double idx8 = idx8Raw < 999 ? idx8Raw : 999;
-  for (double j = hi + 1; j <= idx8; j++) {
+  const int idx8 = idx8Raw < 999 ? static_cast<int>(idx8Raw) : 999;
+  for (int j = hi + 1; j <= idx8; ++j) {
     const double k = mapInteger(0, 49999, hi, idx7 + 1, j);
     put(j, amp * ((edgeWindow(static_cast<int>(k)) + 1) * 0.5));
   }

@@ -14,7 +14,7 @@ namespace {
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 constexpr double kLowHarmonicTail = 300.0;
 constexpr double kTwoPi = 6.283185307179586476925286766559;
-constexpr size_t kResponseBatchSize = 512;
+constexpr size_t kResponseBatchSize = 2048;
 
 std::vector<std::optional<Slot3>> toSlot3(const PlanSlots& slots) {
   std::vector<std::optional<Slot3>> out;
@@ -324,6 +324,22 @@ std::optional<RenderOut> render(
         !(stage.endKey.has_value() && !nasalKeyStart(*stage.endKey));
     const double morph_start = stage_start;
     const double morph_end = use_note_end ? stage.noteEndEx : stage_end;
+    const auto stage_start_slots = toSlot3(stage.startSlots);
+    const auto stage_end_slots = toSlot3(stage.endSlots);
+    const auto stage_left_slots = toSlot3(stage.leftSlots);
+    bool voiced_cache_valid = false;
+    const void* voiced_cached_start = nullptr;
+    const void* voiced_cached_end = nullptr;
+    double voiced_cached_morph = 0.0;
+    double voiced_cached_tract = 0.0;
+    double voiced_cached_f0 = 0.0;
+    double voiced_cached_row_mult = 0.0;
+    double voiced_cached_tail_fade = 0.0;
+    bool cf_cache_valid = false;
+    const void* cf_cached_start = nullptr;
+    const void* cf_cached_end = nullptr;
+    double cf_cached_morph = 0.0;
+    double cf_cached_tract = 0.0;
 
     for (double t = stage.uFirst; t < stage.uEndEx; t++) {
       const size_t t_index =
@@ -334,14 +350,23 @@ std::optional<RenderOut> render(
           stage.hasLeftSlots && stage.hasSplitSample && t < stage.splitSample;
       if (stage.hasVoicedLane && t_index < owners.size() &&
           owners[t_index] == stage.sidx && t_index < total) {
-        PlanSlots start_slots = stage.startSlots;
-        PlanSlots end_slots = stage.endSlots;
-        PlanSlots left_slots = stage.leftSlots;
+        std::vector<std::optional<Slot3>> trimmed_start;
+        std::vector<std::optional<Slot3>> trimmed_end;
+        std::vector<std::optional<Slot3>> trimmed_left;
+        const std::vector<std::optional<Slot3>>* start3 = &stage_start_slots;
+        const std::vector<std::optional<Slot3>>* end3 = &stage_end_slots;
+        const std::vector<std::optional<Slot3>>* left3 = &stage_left_slots;
         if (do_f1 && consonant_mode) {
-          start_slots = trimConsonantSlots(start_slots, morph, stage.stageType);
-          end_slots = trimConsonantSlots(end_slots, morph, stage.stageType);
+          trimmed_start = toSlot3(
+              trimConsonantSlots(stage.startSlots, morph, stage.stageType));
+          trimmed_end = toSlot3(
+              trimConsonantSlots(stage.endSlots, morph, stage.stageType));
+          start3 = &trimmed_start;
+          end3 = &trimmed_end;
           if (stage.hasLeftSlots) {
-            left_slots = trimConsonantSlots(left_slots, morph, stage.stageType);
+            trimmed_left = toSlot3(
+                trimConsonantSlots(stage.leftSlots, morph, stage.stageType));
+            left3 = &trimmed_left;
           }
         }
         const double band_f0 = f0_at(t_index);
@@ -357,33 +382,62 @@ std::optional<RenderOut> render(
             std::isnan(fade_raw)
                 ? kNan
                 : (fade_raw < 0 ? 0.0 : (fade_raw > 1 ? 1.0 : fade_raw));
-        const PlanSlots& slots_start = use_left ? left_slots : start_slots;
-        const PlanSlots& slots_end = use_left ? left_slots : end_slots;
-        fillVocalBandWeights(voiced_weights,
-                             toSlot3(slots_start),
-                             toSlot3(slots_end),
-                             morph,
-                             tract,
-                             band_f0,
-                             ref_f0,
-                             stage_controls,
-                             gains,
-                             row_mult,
-                             &tail_fade,
-                             true);
+        const auto& slots_start = use_left ? *left3 : *start3;
+        const auto& slots_end = use_left ? *left3 : *end3;
+        const bool trimmed_active = do_f1 && consonant_mode;
+        const bool voiced_hit =
+            !trimmed_active && voiced_cache_valid &&
+            &slots_start == voiced_cached_start &&
+            &slots_end == voiced_cached_end && morph == voiced_cached_morph &&
+            tract == voiced_cached_tract && band_f0 == voiced_cached_f0 &&
+            row_mult == voiced_cached_row_mult &&
+            tail_fade == voiced_cached_tail_fade;
+        if (!voiced_hit) {
+          fillVocalBandWeights(voiced_weights,
+                               slots_start,
+                               slots_end,
+                               morph,
+                               tract,
+                               band_f0,
+                               ref_f0,
+                               stage_controls,
+                               gains,
+                               row_mult,
+                               &tail_fade,
+                               true);
+          if (trimmed_active) {
+            voiced_cache_valid = false;
+          } else {
+            voiced_cache_valid = true;
+            voiced_cached_start = &slots_start;
+            voiced_cached_end = &slots_end;
+            voiced_cached_morph = morph;
+            voiced_cached_tract = tract;
+            voiced_cached_f0 = band_f0;
+            voiced_cached_row_mult = row_mult;
+            voiced_cached_tail_fade = tail_fade;
+          }
+        }
         push_voiced(t_index, phase_at(t_index), row_mult);
       }
       if (stage.hasCfLane && t >= stage.cfLaneFirst && t < stage.cfLaneEndEx &&
           t_index < total) {
-        const PlanSlots& clear_start =
-            use_left ? stage.leftSlots : stage.startSlots;
-        const PlanSlots& clear_end =
-            use_left ? stage.leftSlots : stage.endSlots;
-        fillClearBandWeights(cf_weights,
-                             toSlot3(clear_start),
-                             toSlot3(clear_end),
-                             morph,
-                             stage.tractScale);
+        const auto& clear_start =
+            use_left ? stage_left_slots : stage_start_slots;
+        const auto& clear_end = use_left ? stage_left_slots : stage_end_slots;
+        const bool cf_hit = cf_cache_valid && &clear_start == cf_cached_start &&
+                            &clear_end == cf_cached_end &&
+                            morph == cf_cached_morph &&
+                            stage.tractScale == cf_cached_tract;
+        if (!cf_hit) {
+          fillClearBandWeights(
+              cf_weights, clear_start, clear_end, morph, stage.tractScale);
+          cf_cache_valid = true;
+          cf_cached_start = &clear_start;
+          cf_cached_end = &clear_end;
+          cf_cached_morph = morph;
+          cf_cached_tract = stage.tractScale;
+        }
         push_cf(t_index, t);
       }
     }
@@ -406,14 +460,16 @@ std::optional<RenderOut> render(
       continue;
     }
     const MorphCtl ctl = ctl_of(stage);
+    const auto tail_start_slots = toSlot3(stage.startSlots);
+    const auto tail_end_slots = toSlot3(stage.endSlots);
     for (double t = end_ex; t < end_ex + tail && t < static_cast<double>(total);
          t++) {
       const size_t t_index = static_cast<size_t>(t);
       const double morph = originalSpectralTransitionFraction(
           ctl, t, stage.stageFirst, stage.stageEndEx);
       fillVocalBandWeights(voiced_weights,
-                           toSlot3(stage.startSlots),
-                           toSlot3(stage.endSlots),
+                           tail_start_slots,
+                           tail_end_slots,
                            morph,
                            stage.tractScale,
                            f0_at(t_index),

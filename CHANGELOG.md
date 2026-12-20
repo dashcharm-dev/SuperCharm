@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optimized CPU and GPU synthesis: parallelized harmonic timbre generation,
+  added a fused Insight7 `row_lerp_dot` indexing kernel for batched timbre
+  sampling, accelerated band-weight construction and filtering, and reduced
+  per-sample render overhead while keeping output byte-identical.
 - Initialized the backend-only SuperCharm repository with `original` and `main`
   branch conventions.
 - Added architecture, CLI, and branch-edition documentation.
