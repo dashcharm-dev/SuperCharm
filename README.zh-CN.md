@@ -27,7 +27,8 @@ git clone https://github.com/dashcharm-dev/SuperCharm.git
 cd SuperCharm
 git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insight7.git third_party/Insight7
 
-# CPU 构建（未安装 OpenSSL 时请在配置命令末尾加 -DSUPERCHARM_ENABLE_TLS=OFF）
+# CPU 构建（未安装 OpenSSL 时请在配置命令末尾加 -DSUPERCHARM_ENABLE_TLS=OFF；
+# 已安装但位于非默认位置（例如 vcpkg）时，请在配置命令加 -DCMAKE_PREFIX_PATH=<OpenSSL 前缀>）
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
 cmake --build build
 
