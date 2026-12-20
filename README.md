@@ -4,7 +4,7 @@
 
 # SuperCharm
 
-**SuperCharm** (Chinese: 超市唱) is a clean-room reconstruction and optimization project for the AllSing / Dashichang singing synthesis engine and local backend. The Chinese name 超市唱 is shortened from 超级大市唱. The original service `dashichang.work` is still revived from time to time, but remains unstable.
+**SuperCharm** (Chinese: 超市唱) is a clean-room reconstruction and optimization project for the AllSing / Dashichang singing synthesis engine and local backend. 超市唱 is shortened from 超级大市唱. The original service `dashichang.work` is still revived from time to time, but remains unstable.
 
 This repository is the backend of the SuperCharm project, implemented as a cross-platform C++ application.
 
@@ -16,7 +16,7 @@ This repository is the backend of the SuperCharm project, implemented as a cross
 - A C++17 compiler (such as GCC 11+, Clang 14+, or MSVC 2022+)
 - Git
 - Ninja (recommended; omit `-G Ninja` to use the default generator)
-- Optional: NVIDIA driver and CUDA Toolkit 12.x for the NVIDIA GPU backend
+- Optional: NVIDIA driver and CUDA Toolkit 12.x, or another GPU backend supported by Insight7
 - Optional: Python 3 for the daemon integration test
 - Optional: OpenSSL for built-in TLS support
 

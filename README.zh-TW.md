@@ -4,7 +4,7 @@
 
 # SuperCharm（超市唱）
 
-**SuperCharm（超市唱）** 是對大市唱（AllSing / Dashichang）歌聲合成引擎與本地後端的徹底重建與最佳化專案。中文名「超市唱」是「超級大市唱」的簡寫。原網站 `dashichang.work` 目前仍會不時復活，但服務並不穩定。
+**SuperCharm（超市唱）** 是對大市唱（AllSing / Dashichang）歌聲合成引擎與本地後端的徹底重建與最佳化專案。「超市唱」是「超級大市唱」的簡寫。原網站 `dashichang.work` 目前仍會不時復活，但服務並不穩定。
 
 本倉庫是超市唱專案的後端，採用跨平台 C++ 實作。
 
@@ -16,7 +16,7 @@
 - 支援 C++17 的編譯器（如 GCC 11+、Clang 14+ 或 MSVC 2022+）
 - Git
 - Ninja（建議；未安裝時可移除 `-G Ninja`，改用系統預設產生器）
-- 選用：NVIDIA 顯示卡驅動程式與 CUDA Toolkit 12.x，用於 NVIDIA GPU 後端
+- 選用：NVIDIA 顯示卡驅動程式與 CUDA Toolkit 12.x，或其他由 Insight7 支援的 GPU 後端
 - 選用：Python 3，用於 daemon 整合測試
 - 選用：OpenSSL，用於內建 TLS 支援
 
