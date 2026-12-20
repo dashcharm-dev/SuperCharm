@@ -122,8 +122,8 @@ bool isConsonantSymbol(const std::string& symbol,
 std::optional<RenderOut> render(
     const RenderPlan& plan,
     const RenderTables& tables,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const TimbreModel& vocal_model,
+    const TimbreModel& fricative_model,
     const std::map<double, MorphCtl>* stage_morph_ctl,
     const TimbreResponseEvaluator* evaluator) {
   size_t total;
@@ -205,7 +205,7 @@ std::optional<RenderOut> render(
   pending_tail_weights.reserve(kResponseBatchSize * voiced_weights.size());
   pending_tail_indices.reserve(kResponseBatchSize);
 
-  const auto evaluate_batch = [&](const CompactTimbreModel& model,
+  const auto evaluate_batch = [&](const TimbreModel& model,
                                   std::vector<double>& rows,
                                   std::vector<double>& weights) {
     if (evaluator != nullptr) {

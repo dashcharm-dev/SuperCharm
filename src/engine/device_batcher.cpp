@@ -29,7 +29,7 @@ void DeviceBatcher::stop() {
   cv_.notify_all();
 }
 
-std::vector<double> DeviceBatcher::evaluate(const CompactTimbreModel& model,
+std::vector<double> DeviceBatcher::evaluate(const TimbreModel& model,
                                             std::vector<double> rows,
                                             std::vector<double> weights) {
   auto task = std::make_shared<Task>();
@@ -70,13 +70,12 @@ void DeviceBatcher::run() {
     if (tasks.empty()) {
       continue;
     }
-    std::map<const CompactTimbreModel*, std::vector<std::shared_ptr<Task>>>
-        groups;
+    std::map<const TimbreModel*, std::vector<std::shared_ptr<Task>>> groups;
     for (auto& task : tasks) {
       groups[task->model].push_back(std::move(task));
     }
     for (auto& group : groups) {
-      const CompactTimbreModel& model = *group.first;
+      const TimbreModel& model = *group.first;
       std::vector<std::shared_ptr<Task>>& group_tasks = group.second;
       std::size_t index = 0;
       while (index < group_tasks.size()) {

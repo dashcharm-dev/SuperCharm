@@ -36,22 +36,42 @@ f0, phase, envelopes, technique events
 normalization, lane mixing, instrument rows, WAV output
 ```
 
-### Compact timbre response computed on demand
+### Timbre response computed on demand
 
 The `main` branch does not store precomputed 512 MB / 94 MB acceleration
-matrices on disk. The timbre spectral response is represented by compact
-parameters and evaluated during synthesis.
+matrices on disk. For a vocal timbre, the standard request carries the six
+timbre curves (`"timbre"`); during synthesis those curves are resolved to
+51 harmonic entries and the exact original 64000 x 1000 vocal acceleration
+matrix is generated in memory for that synthesis, used for the request, and
+discarded. The backend never reads `.dsc` project files.
 
-The compact representation is intentionally suitable for NumPy and Insight7:
+For the clear-fricative response, the backend reads the voicebank's
+`unfiltered-clear-fricative.bin` source asset and generates the 11772 x 1000
+clear-fricative matrix in memory when the voicebank is loaded: the source's
+31 envelope control points are evaluated with a natural cubic spline to
+normalize its 5885 spectral pairs, which are then accumulated into 8 Hz bands.
+The matrix is used for the request and discarded with the voicebank state.
 
-- phase/band evaluation is expressed as batched elementwise operations and
-  reductions;
-- multiple sequences can share one tensor batch;
-- no per-sample recursive filter state is required by the response layer.
+The implementation is split into two layers:
 
-The prototype used to validate the model lives in
-`tools/proto/fit_compact_timbre_model.py`. The original acceleration-matrix
-files remain available in the `original` branch as the behavioral baseline.
+- **Engine logic** (`src/engine/timbre_curves.cpp`,
+  `src/engine/vocal_timbre_generator.cpp`,
+  `src/engine/fricative_timbre_generator.cpp`) owns curve parsing, source
+  asset parsing, harmonic table layout, breakpoint counts, and synthesis
+  orchestration. It does not contain dense numerical loops or trigonometric
+  kernels.
+- **Operator layer** (`include/supercharm/ops/`, `src/ops/`) owns the math:
+  - vectorized array math (shape normalization, centering, cumulative phase,
+    Hann window, per-bin sin/cos tables, envelope normalization,
+    transpose/padding, dense response sampling) is expressed with Insight7
+    operations;
+  - sequential or memory-heavy fused kernels (seeded rejection sampling,
+    circular sentinel fill, natural cubic spline evaluation, windowed block
+    DFT/reconstruction, clear-fricative band accumulation) live in
+    `src/ops/cpu/` (with room for CUDA kernels under `src/ops/cuda/`).
+
+The original acceleration-matrix files remain available in the `original`
+branch as the behavioral baseline.
 
 ## Execution and scheduling
 

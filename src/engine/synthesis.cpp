@@ -161,8 +161,8 @@ std::optional<std::vector<double>> render_voice(
     const std::vector<ExpandStage>& stage_records,
     double total,
     const PitchEvaluator& pitch,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const TimbreModel& vocal_model,
+    const TimbreModel& fricative_model,
     std::string* error,
     const TimbreResponseEvaluator* evaluator) {
   const auto fail = [&](std::string message) {
@@ -397,8 +397,19 @@ std::optional<std::vector<double>> render_voice(
 std::optional<SynthesisResult> synthesize(
     const SynthesisRequest& request,
     const VoicebankAssets& voicebank,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const TimbreModel& vocal_model,
+    const TimbreModel& fricative_model,
+    std::string* error,
+    const TimbreResponseEvaluator* evaluator) {
+  return synthesize(
+      request, voicebank, &vocal_model, fricative_model, error, evaluator);
+}
+
+std::optional<SynthesisResult> synthesize(
+    const SynthesisRequest& request,
+    const VoicebankAssets& voicebank,
+    const TimbreModel* vocal_model,
+    const TimbreModel& fricative_model,
     std::string* error,
     const TimbreResponseEvaluator* evaluator) {
   const auto fail = [&](std::string message) {
@@ -413,6 +424,11 @@ std::optional<SynthesisResult> synthesize(
     return fail("unsupported sample rate " +
                 std::to_string(request.sample_rate) +
                 "; supported sample rate: 16000");
+  }
+  if (!request.vocal_timbre.has_value() && vocal_model == nullptr) {
+    return fail(
+        "missing vocal timbre: include a \"timbre\" object with the six "
+        "timbre curves in the synthesis request");
   }
   if (!std::isfinite(request.clear_consonant_gain)) {
     return fail("clear_consonant_gain must be finite, got " +
@@ -635,8 +651,10 @@ std::optional<SynthesisResult> synthesize(
     pitch_curve->reserve(request.pitch_curve.size());
     for (size_t i = 0; i < request.pitch_curve.size(); i++) {
       const auto& source = request.pitch_curve[i];
-      if (i > 0 && !(source.time_seconds > request.pitch_curve[i - 1].time_seconds)) {
-        return fail("pitch_curve entries must be strictly increasing in time_seconds");
+      if (i > 0 &&
+          !(source.time_seconds > request.pitch_curve[i - 1].time_seconds)) {
+        return fail(
+            "pitch_curve entries must be strictly increasing in time_seconds");
       }
       PitchCurvePoint point;
       point.timeSeconds = source.time_seconds;
@@ -648,6 +666,13 @@ std::optional<SynthesisResult> synthesize(
   }
   PitchEvaluator pitch(pitch_notes, pitch_curve);
 
+  std::optional<TimbreModel> generated_vocal;
+  const TimbreModel* effective_vocal = vocal_model;
+  if (request.vocal_timbre.has_value()) {
+    generated_vocal.emplace(TimbreModel::from_timbre_curves(
+        *request.vocal_timbre, fricative_model.place()));
+    effective_vocal = &*generated_vocal;
+  }
   std::string render_error;
   auto mix = render_voice(request,
                           voicebank,
@@ -656,7 +681,7 @@ std::optional<SynthesisResult> synthesize(
                           stage_records,
                           total,
                           pitch,
-                          vocal_model,
+                          *effective_vocal,
                           fricative_model,
                           &render_error,
                           evaluator);

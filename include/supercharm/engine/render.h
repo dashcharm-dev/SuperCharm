@@ -7,9 +7,9 @@
 #include <vector>
 
 #include "supercharm/engine/buildplan.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/renderdeps.h"
 #include "supercharm/engine/spectral_parameters.h"
+#include "supercharm/engine/timbre_model.h"
 
 namespace supercharm::engine {
 
@@ -37,15 +37,15 @@ struct RenderOut {
 };
 
 using TimbreResponseEvaluator =
-    std::function<std::vector<double>(const CompactTimbreModel& model,
+    std::function<std::vector<double>(const TimbreModel& model,
                                       std::vector<double> rows,
                                       std::vector<double> weights)>;
 
 std::optional<RenderOut> render(
     const RenderPlan& plan,
     const RenderTables& tables,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const TimbreModel& vocal_model,
+    const TimbreModel& fricative_model,
     const std::map<double, MorphCtl>* stage_morph_ctl,
     const TimbreResponseEvaluator* evaluator = nullptr);
 

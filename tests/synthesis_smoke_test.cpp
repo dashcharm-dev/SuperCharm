@@ -1,16 +1,19 @@
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 
 #include "insight/init.h"
 #include "supercharm/engine/assets.h"
-#include "supercharm/engine/compact_timbre_model.h"
+#include "supercharm/engine/fricative_timbre_generator.h"
 #include "supercharm/engine/synthesis.h"
+#include "supercharm/engine/timbre_curves.h"
+#include "supercharm/engine/timbre_model.h"
 
 int main(int argc, char** argv) {
-  if (argc < 4) {
-    std::cout << "usage: synthesis_smoke_test <voicebank-dir> <vocal-model> "
-                 "<fricative-model>\n";
+  if (argc < 3) {
+    std::cout << "usage: synthesis_smoke_test <voicebank-dir> <timbre-json>\n";
     return 0;
   }
   try {
@@ -41,12 +44,28 @@ int main(int argc, char** argv) {
       return 1;
     }
 
-    const auto vocal_model =
-        supercharm::engine::CompactTimbreModel::load(argv[2], ins::CPUPlace());
+    std::ifstream timbre_stream(argv[2], std::ios::binary);
+    if (!timbre_stream) {
+      std::cerr << "failed to open timbre JSON " << argv[2] << "\n";
+      return 1;
+    }
+    const std::string timbre_text(
+        (std::istreambuf_iterator<char>(timbre_stream)),
+        std::istreambuf_iterator<char>());
+    std::string error;
+    auto timbre =
+        supercharm::engine::parse_timbre_curves_text(timbre_text, &error);
+    if (!timbre.has_value()) {
+      std::cerr << "failed to parse timbre JSON: " << error << "\n";
+      return 1;
+    }
     const auto fricative_model =
-        supercharm::engine::CompactTimbreModel::load(argv[3], ins::CPUPlace());
+        supercharm::engine::TimbreModel::from_fricative_source(
+            supercharm::engine::resolve_fricative_source_path(argv[1]),
+            ins::CPUPlace());
 
     supercharm::engine::SynthesisRequest request;
+    request.vocal_timbre = std::move(*timbre);
     supercharm::engine::SynthNote note;
     note.id = "n0";
     note.lyric = lyric;
@@ -58,9 +77,8 @@ int main(int argc, char** argv) {
     request.notes.push_back(note);
     request.total_seconds = 0.7;
 
-    std::string error;
     auto result = supercharm::engine::synthesize(
-        request, *voicebank, vocal_model, fricative_model, &error);
+        request, *voicebank, nullptr, fricative_model, &error);
     if (!result.has_value()) {
       std::cerr << "synthesis failed: " << error << "\n";
       return 1;

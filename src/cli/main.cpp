@@ -33,13 +33,14 @@
 #include "insight/init.h"
 #include "supercharm/core/version.h"
 #include "supercharm/engine/assets.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/device_batcher.h"
 #include "supercharm/engine/device_selection.h"
+#include "supercharm/engine/fricative_timbre_generator.h"
 #include "supercharm/engine/json.h"
 #include "supercharm/engine/resampler.h"
 #include "supercharm/engine/synthesis.h"
 #include "supercharm/engine/synthesis_json.h"
+#include "supercharm/engine/timbre_model.h"
 #include "supercharm/io/wav.h"
 #include "supercharm/net/http_client.h"
 #include "supercharm/net/http_server.h"
@@ -66,8 +67,6 @@ struct CliOptions {
   std::string tls_key;
   std::string voicebank_dir;
   std::string voicebank_manifest;
-  std::string vocal_model_path;
-  std::string fricative_model_path;
   std::string output_path;
   int scheduler_window_ms = 2;
   int micro_batch_window_ms = 1;
@@ -82,11 +81,10 @@ void print_usage(std::ostream& out) {
       << "Usage:\n"
       << "  SuperCharm.exe --version\n"
       << "  SuperCharm.exe --list-devices\n"
-      << "  SuperCharm.exe --synthesize --voicebank <dir> --vocal-model "
-         "<vocal.sctm> \\\n"
-      << "      --fricative-model <fricative.sctm> --output <out.wav | ->\n"
+      << "  SuperCharm.exe --synthesize --voicebank <dir> \\\n"
+      << "      --output <out.wav | ->\n"
       << "      (reads a supercharm-synthesis-request-v1 JSON payload from "
-         "stdin)\n"
+         "stdin; timbre curves are included as \"timbre\")\n"
       << "  SuperCharm.exe --client --host 127.0.0.1 --port 8693 "
          "--output <out.wav | ->\n"
       << "      (sends the stdin JSON payload to a running daemon)\n"
@@ -95,8 +93,7 @@ void print_usage(std::ostream& out) {
          "<arguments...>\n"
       << "  SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 "
          "--device auto \\\n"
-      << "      --voicebank <dir> --vocal-model <vocal.sctm> "
-         "--fricative-model <fricative.sctm>\n\n"
+      << "      --voicebank <dir>\n\n"
       << "Options:\n"
       << "  --host <address>             Daemon bind or client target address "
          "(default 127.0.0.1)\n"
@@ -127,9 +124,6 @@ void print_usage(std::ostream& out) {
       << "  --voicebank <dir>            Voicebank asset directory\n"
       << "  --voicebank-manifest <path>  JSON manifest listing multiple named "
          "voicebanks\n"
-      << "  --vocal-model <path>         Compact vocal timbre model (.sctm)\n"
-      << "  --fricative-model <path>     Compact fricative timbre model "
-         "(.sctm)\n"
       << "  --output <path>              Output WAV path, or - for stdout\n";
 }
 
@@ -166,10 +160,6 @@ CliOptions parse_args(int argc, char** argv) {
       options.voicebank_dir = require_value(argc, argv, i, arg);
     } else if (arg == "--voicebank-manifest") {
       options.voicebank_manifest = require_value(argc, argv, i, arg);
-    } else if (arg == "--vocal-model") {
-      options.vocal_model_path = require_value(argc, argv, i, arg);
-    } else if (arg == "--fricative-model") {
-      options.fricative_model_path = require_value(argc, argv, i, arg);
     } else if (arg == "--output") {
       options.output_path = require_value(argc, argv, i, arg);
     } else if (arg == "--tls") {
@@ -391,8 +381,6 @@ bool write_binary_file(const std::string& path,
 struct VoicebankBankConfig {
   std::string name;
   std::string voicebank_dir;
-  std::string vocal_model_path;
-  std::string fricative_model_path;
 };
 
 bool load_voicebank_manifest(const std::string& path,
@@ -462,9 +450,7 @@ bool load_voicebank_manifest(const std::string& path,
     };
     VoicebankBankConfig config;
     if (!read_field("name", config.name) ||
-        !read_field("voicebank", config.voicebank_dir) ||
-        !read_field("vocal_model", config.vocal_model_path) ||
-        !read_field("fricative_model", config.fricative_model_path)) {
+        !read_field("voicebank", config.voicebank_dir)) {
       return false;
     }
     for (const auto& existing : *banks) {
@@ -680,12 +666,8 @@ int run_synthesize(const CliOptions& options) {
     }
   } else {
     require_option(options.voicebank_dir, "--voicebank");
-    require_option(options.vocal_model_path, "--vocal-model");
-    require_option(options.fricative_model_path, "--fricative-model");
-    bank_configs.push_back(VoicebankBankConfig{"default",
-                                               options.voicebank_dir,
-                                               options.vocal_model_path,
-                                               options.fricative_model_path});
+    bank_configs.push_back(
+        VoicebankBankConfig{"default", options.voicebank_dir});
   }
 
   const std::string payload = read_stdin_text();
@@ -715,13 +697,14 @@ int run_synthesize(const CliOptions& options) {
       supercharm::engine::select_devices(options.device);
   const ins::Place place =
       selected_devices.empty() ? ins::CPUPlace(0) : selected_devices.front();
-  const auto vocal_model = supercharm::engine::CompactTimbreModel::load(
-      bank.vocal_model_path, place);
-  const auto fricative_model = supercharm::engine::CompactTimbreModel::load(
-      bank.fricative_model_path, place);
+  const std::string fricative_source =
+      supercharm::engine::resolve_fricative_source_path(bank.voicebank_dir);
+  const auto fricative_model =
+      supercharm::engine::TimbreModel::from_fricative_source(fricative_source,
+                                                             place);
 
   auto result = supercharm::engine::synthesize(
-      *request, *voicebank.assets, vocal_model, fricative_model, &error);
+      *request, *voicebank.assets, nullptr, fricative_model, &error);
   if (!result.has_value()) {
     std::cerr << "error: " << error << "\n";
     return 1;
@@ -923,9 +906,7 @@ struct DaemonJob {
 
 struct DaemonDevice {
   ins::Place place;
-  std::vector<std::shared_ptr<const supercharm::engine::CompactTimbreModel>>
-      vocal_models;
-  std::vector<std::shared_ptr<const supercharm::engine::CompactTimbreModel>>
+  std::vector<std::shared_ptr<const supercharm::engine::TimbreModel>>
       fricative_models;
   std::mutex mutex;
   std::condition_variable cv;
@@ -1014,7 +995,7 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
     DaemonDevice* device = device_ptr.get();
     auto* batcher = device->batcher.get();
     supercharm::engine::TimbreResponseEvaluator evaluator =
-        [batcher](const supercharm::engine::CompactTimbreModel& model,
+        [batcher](const supercharm::engine::TimbreModel& model,
                   std::vector<double> rows,
                   std::vector<double> weights) {
           return batcher->evaluate(model, std::move(rows), std::move(weights));
@@ -1045,7 +1026,7 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
             result = supercharm::engine::synthesize(
                 job->request,
                 bank.voicebank,
-                *device->vocal_models[job->bank_index],
+                nullptr,
                 *device->fricative_models[job->bank_index],
                 &error,
                 &evaluator);
@@ -1164,8 +1145,7 @@ supercharm::net::HttpServerResponse daemon_handler(
       response.status_code = 400;
       response.body = json_error_body(
           "daemon was started with --resampler-only and has no synthesis "
-          "voicebank; start it with --voicebank/--vocal-model/"
-          "--fricative-model or --voicebank-manifest");
+          "voicebank; start it with --voicebank or --voicebank-manifest");
       return response;
     }
     std::string error;
@@ -1315,17 +1295,13 @@ int run_daemon(const CliOptions& options) {
         return 1;
       }
     } else {
-      if (options.voicebank_dir.empty() || options.vocal_model_path.empty() ||
-          options.fricative_model_path.empty()) {
+      if (options.voicebank_dir.empty()) {
         throw std::invalid_argument(
-            "backend daemon requires --voicebank, --vocal-model, and "
-            "--fricative-model, or --voicebank-manifest <path> (or pass "
-            "--resampler-only)");
+            "backend daemon requires --voicebank or --voicebank-manifest "
+            "<path> (or pass --resampler-only)");
       }
-      bank_configs.push_back(VoicebankBankConfig{"default",
-                                                 options.voicebank_dir,
-                                                 options.vocal_model_path,
-                                                 options.fricative_model_path});
+      bank_configs.push_back(
+          VoicebankBankConfig{"default", options.voicebank_dir});
     }
   }
   if (options.use_tls &&
@@ -1382,14 +1358,13 @@ int run_daemon(const CliOptions& options) {
     auto device = std::make_unique<DaemonDevice>();
     device->place = place;
     for (const auto& config : bank_configs) {
-      device->vocal_models.push_back(
-          std::make_shared<supercharm::engine::CompactTimbreModel>(
-              supercharm::engine::CompactTimbreModel::load(
-                  config.vocal_model_path, place)));
+      const std::string fricative_source =
+          supercharm::engine::resolve_fricative_source_path(
+              config.voicebank_dir);
       device->fricative_models.push_back(
-          std::make_shared<supercharm::engine::CompactTimbreModel>(
-              supercharm::engine::CompactTimbreModel::load(
-                  config.fricative_model_path, place)));
+          std::make_shared<supercharm::engine::TimbreModel>(
+              supercharm::engine::TimbreModel::from_fricative_source(
+                  fricative_source, place)));
     }
     device->batcher = std::make_unique<supercharm::engine::DeviceBatcher>(
         2048, options.micro_batch_window_ms);

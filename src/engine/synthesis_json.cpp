@@ -5,6 +5,7 @@
 #include <string>
 
 #include "supercharm/engine/json.h"
+#include "supercharm/engine/timbre_curves.h"
 
 namespace supercharm::engine {
 namespace {
@@ -493,6 +494,21 @@ std::optional<SynthesisRequest> parse_synthesis_request_json(
   if (const Jv* voice = root.get("voice")) {
     if (voice->t != Jv::NUL && !read_voice(*voice, request.voice, error)) {
       return std::nullopt;
+    }
+  }
+  if (const Jv* timbre = root.get("timbre")) {
+    if (timbre->t != Jv::NUL) {
+      std::string timbre_error;
+      auto parsed_timbre = parse_timbre_curves_json(*timbre, &timbre_error);
+      if (!parsed_timbre.has_value()) {
+        if (error) {
+          *error = timbre_error.rfind("field \"timbre\"", 0) == 0
+                       ? timbre_error
+                       : "field \"timbre\": " + timbre_error;
+        }
+        return std::nullopt;
+      }
+      request.vocal_timbre = std::move(*parsed_timbre);
     }
   }
   if (const Jv* filter = root.get("timbre_filter")) {

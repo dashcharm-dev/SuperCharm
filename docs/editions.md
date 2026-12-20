@@ -13,7 +13,9 @@ The optimized and refactored backend. It may change architecture, data
 representations, and performance characteristics:
 
 - no precomputed acceleration-matrix files on disk;
-- compact timbre parameters evaluated on demand;
+- vocal and clear-fricative timbre matrices generated on demand in memory
+  (from request timbre curves and the voicebank's clear-fricative source asset,
+  respectively) with low-level math in the operator layer;
 - Insight7 as the required array/GPU layer;
 - UTAU/OpenUtau-compatible resampler CLI;
 - resident daemon plus lightweight client;

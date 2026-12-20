@@ -9,26 +9,28 @@
 
 namespace supercharm::engine {
 
-struct CompactTimbreModelInfo {
+struct TimbreCurves;
+
+struct TimbreModelInfo {
   int64_t rows = 0;
   int64_t cols = 0;
-  int64_t block_width = 0;
-  int64_t segments = 0;
-  int64_t segment_length = 0;
-  int64_t active_bands = 0;
-  double ref_f0 = 0.0;
-  double rms_rel = 0.0;
-  double max_band_rel = 0.0;
+  double ref_f0 = 80.0;
 };
 
-class CompactTimbreModel {
+// Dense in-memory timbre response model. Vocal responses are generated from
+// the request's timbre curves; fricative responses are generated from the
+// voicebank's clear-fricative source asset. The matrix lives only for the
+// lifetime of this object.
+class TimbreModel {
  public:
-  static CompactTimbreModel load(const std::string& path,
-                                 const ins::Place& place = ins::CPUPlace());
+  static TimbreModel from_timbre_curves(
+      const TimbreCurves& curves, const ins::Place& place = ins::CPUPlace());
 
-  const CompactTimbreModelInfo& info() const { return info_; }
-  const std::vector<int32_t>& active_bands() const { return active_bands_; }
-  const std::vector<double>& cycles() const { return cycles_; }
+  static TimbreModel from_fricative_source(
+      const std::string& source_path,
+      const ins::Place& place = ins::CPUPlace());
+
+  const TimbreModelInfo& info() const { return info_; }
   const ins::Place& place() const { return place_; }
 
   double sample_at_phase(double phase,
@@ -46,21 +48,20 @@ class CompactTimbreModel {
       const std::vector<double>& band_weights) const;
 
  private:
+  static TimbreModel from_dense_matrix(std::vector<double> matrix,
+                                       int64_t rows,
+                                       int64_t cols,
+                                       double ref_f0,
+                                       const ins::Place& place);
+
   double sample_normalized_row(double row_f, const double* band_weights) const;
 
   std::vector<double> sample_normalized_rows(
       const std::vector<double>& row_positions,
       const std::vector<double>& band_weights) const;
 
-  CompactTimbreModelInfo info_;
-  std::vector<int32_t> active_bands_;
-  std::vector<double> cycles_;
-  std::vector<double> c1_;
-  std::vector<double> c2_;
-  std::vector<int64_t> active_bands_i64_;
-  ins::Array cycles_dev_;
-  ins::Array c1_dev_;
-  ins::Array c2_dev_;
+  TimbreModelInfo info_;
+  ins::Array dense_matrix_;
   ins::Place place_;
 };
 

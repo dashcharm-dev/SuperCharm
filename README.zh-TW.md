@@ -11,7 +11,7 @@
 ## 分支說明
 
 - **`original`**：盡可能忠實復現大市唱行為與資料格式，保留原始加速快取資產與行為基線。
-- **`main`**：最佳化與重構版後端。移除磁碟上的加速矩陣快取，改為緊湊參數即時計算；提供現代 CLI、常駐 daemon 與 UTAU/OpenUtau 相容的 resampler 介面。
+- **`main`**：最佳化與重構版後端。移除磁碟上的加速矩陣快取，改為依請求中的音色曲線即時生成聲帶音響應；提供現代 CLI、常駐 daemon 與 UTAU/OpenUtau 相容的 resampler 介面。
 
 ## 後端優先
 
@@ -43,7 +43,7 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 
 ## 聲庫與資產
 
-聲庫是使用者提供的通用資料包，不會被硬編碼進可執行檔。`main` 分支儲存緊湊音色參數，在合成時即時計算頻譜響應；不會分發 512MB/94MB 的預計算加速矩陣檔案。
+聲庫是使用者提供的通用資料包，不會被硬編碼進可執行檔。`main` 分支在合成時依請求中的音色曲線即時生成聲帶音頻譜響應；不會分發 512MB/94MB 的預計算加速矩陣檔案。
 
 大型資產透過 `assets/manifest.json` 描述，存放在本地快取目錄中；使用前會校驗檔案大小與 SHA-256。
 
@@ -53,8 +53,6 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 - [`docs/cli.md`](docs/cli.md)
 - [`docs/cache-strategy.md`](docs/cache-strategy.md)
 - [`docs/editions.md`](docs/editions.md)
-- [`docs/compact-timbre-model.md`](docs/compact-timbre-model.md)
-- [`tools/proto/fit_compact_timbre_model.py`](tools/proto/fit_compact_timbre_model.py)
 
 ## 狀態
 

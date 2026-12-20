@@ -22,16 +22,19 @@ Backend requests are accepted only as:
 
 ```text
 SuperCharm.exe --synthesize --voicebank <dir> \
-  --vocal-model <vocal.sctm> --fricative-model <fricative.sctm> \
   --output <out.wav | ->
 ```
 
 Reads one `supercharm-synthesis-request-v1` JSON payload from standard input
 (see [standard-request.md](standard-request.md)) and writes a 16 kHz mono
-16-bit PCM WAV. `--output -` writes binary WAV data to stdout.
+16-bit PCM WAV. `--output -` writes binary WAV data to stdout. The request's
+`"timbre"` object supplies the six vocal timbre curves; the exact vocal
+spectral response is generated for the request in memory and is never cached
+on disk. The clear-fricative response is generated in memory from the
+voicebank's `unfiltered-clear-fricative.bin` source asset.
 
-`--voicebank-manifest <path>` can be used instead of the three single-bank
-flags to select a named bank from a JSON manifest (see below).
+`--voicebank-manifest <path>` can be used instead of the single-bank flags to
+select a named bank from a JSON manifest (see below).
 
 ### One-shot resampler
 
@@ -98,7 +101,7 @@ Insight7 or load voicebanks/models.
 
 ```text
 SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto \
-  --voicebank <dir> --vocal-model <vocal.sctm> --fricative-model <fricative.sctm>
+  --voicebank <dir>
 ```
 
 Loads Insight7 and shared models once and serves `GET /v1/health`,
@@ -137,9 +140,7 @@ SuperCharm.exe --backend-daemon --voicebank-manifest <voices.json> ...
   "banks": [
     {
       "name": "zhaolei",
-      "voicebank": "assets/voicebank/zhaolei",
-      "vocal_model": "assets/models/zhaolei-vocal.sctm",
-      "fricative_model": "assets/models/zhaolei-fricative.sctm"
+      "voicebank": "assets/voicebank/zhaolei"
     }
   ]
 }

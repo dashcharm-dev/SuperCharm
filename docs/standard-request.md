@@ -6,9 +6,10 @@ converts a project into `supercharm-synthesis-request-v1`.
 
 ## Transport
 
-- One-shot: `SuperCharm.exe --synthesize --voicebank <dir> --vocal-model
-  <vocal.sctm> --fricative-model <fricative.sctm> --output <out.wav | ->` reads
-  one JSON request from stdin and writes a 16-bit mono WAV at 16 kHz.
+- One-shot: `SuperCharm.exe --synthesize --voicebank <dir> --output
+  <out.wav | ->` reads one JSON request from stdin and writes a 16-bit mono
+  WAV at 16 kHz. Vocal timbre curves are supplied in the request's `"timbre"`
+  field; both vocal and clear-fricative responses are generated in memory.
 - Daemon: the resident HTTP daemon accepts the same JSON body on
   `POST /v1/synthesize` and returns `audio/wav` plus
   `X-SuperCharm-Sample-Rate` and `X-SuperCharm-Samples` headers. Errors are
@@ -61,6 +62,38 @@ produced by any frontend or tool.
     "second_harmonic_gain": 1.32,
     "filter_follows_frequency": false
   },
+  "timbre": {
+    "振幅变化": {
+      "最小值": 0,
+      "最大值": 1,
+      "控制点数组": [{ "m倍频": 1, "m值": 0 }]
+    },
+    "振幅变化速度": {
+      "最小值": 0,
+      "最大值": 10,
+      "控制点数组": [{ "m倍频": 1, "m值": 0.2 }]
+    },
+    "振幅变化随机分布": {
+      "最小值": -1,
+      "最大值": 1,
+      "控制点数组": [{ "m倍频": 1, "m值": 0.5 }]
+    },
+    "频率变化": {
+      "最小值": -0.15,
+      "最大值": 0.15,
+      "控制点数组": [{ "m倍频": 1, "m最小值": -0.01, "m最大值": 0.01 }]
+    },
+    "频率变化速度": {
+      "最小值": 0,
+      "最大值": 10,
+      "控制点数组": [{ "m倍频": 1, "m值": 0.2 }]
+    },
+    "频率变化随机分布": {
+      "最小值": -1,
+      "最大值": 1,
+      "控制点数组": [{ "m倍频": 1, "m值": 0.5 }]
+    }
+  },
   "timbre_filter": null,
   "techniques": [],
   "clear_consonant_gain": 1.0,
@@ -87,6 +120,13 @@ produced by any frontend or tool.
   bends and vibrato curves into the engine.
 - `voice`: optional engine voice parameters. Missing fields keep the defaults
   shown above.
+- `timbre`: required for on-demand vocal synthesis; object containing the six
+  timbre curve definitions shown above. Each value curve uses `最小值`,
+  `最大值`, and `控制点数组` entries with `m倍频` and `m值`; `频率变化` uses
+  `m最小值` and `m最大值` per control point. The backend resolves these curves
+  and generates the exact vocal spectral response for the request without
+  reading `.dsc` project files or caching matrices on disk. On-demand vocal
+  synthesis fails with a clear error when this field is omitted.
 - `timbre_filter`: `null`, an array of filter values, or
   `{"harmonic": bool, "points": [{"start_x", "peak_x", "end_x", "left_sharp",
   "right_sharp", "peak", "increase"}]}`.

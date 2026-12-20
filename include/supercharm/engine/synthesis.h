@@ -7,9 +7,10 @@
 #include <vector>
 
 #include "supercharm/engine/assets.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/render.h"
 #include "supercharm/engine/spectral_parameters.h"
+#include "supercharm/engine/timbre_curves.h"
+#include "supercharm/engine/timbre_model.h"
 
 namespace supercharm::engine {
 
@@ -87,6 +88,7 @@ struct SynthesisRequest {
   std::vector<SynthPitchNote> pitch_notes;
   std::vector<SynthPitchCurvePoint> pitch_curve;
   VoiceSlotParams voice;
+  std::optional<TimbreCurves> vocal_timbre;
   Gains timbre_filter;
   std::vector<TechniqueEvent> techniques;
   double clear_consonant_gain = 1.0;
@@ -105,8 +107,18 @@ struct SynthesisResult {
 std::optional<SynthesisResult> synthesize(
     const SynthesisRequest& request,
     const VoicebankAssets& voicebank,
-    const CompactTimbreModel& vocal_model,
-    const CompactTimbreModel& fricative_model,
+    const TimbreModel& vocal_model,
+    const TimbreModel& fricative_model,
+    std::string* error = nullptr,
+    const TimbreResponseEvaluator* evaluator = nullptr);
+
+// Vocal model may be omitted when request.vocal_timbre is provided; the exact
+// matrix is then generated on the fly for this synthesis and discarded.
+std::optional<SynthesisResult> synthesize(
+    const SynthesisRequest& request,
+    const VoicebankAssets& voicebank,
+    const TimbreModel* vocal_model,
+    const TimbreModel& fricative_model,
     std::string* error = nullptr,
     const TimbreResponseEvaluator* evaluator = nullptr);
 

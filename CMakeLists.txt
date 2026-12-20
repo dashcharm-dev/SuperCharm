@@ -116,12 +116,12 @@ add_library(
   src/core/version.cpp
   src/engine/assets.cpp
   src/engine/buildplan.cpp
-  src/engine/compact_timbre_model.cpp
   src/engine/device_batcher.cpp
   src/engine/device_selection.cpp
   src/engine/envelope.cpp
   src/engine/expand.cpp
   src/engine/foundation.cpp
+  src/engine/fricative_timbre_generator.cpp
   src/engine/inflate.cpp
   src/engine/laneenv.cpp
   src/engine/lanes.cpp
@@ -138,12 +138,19 @@ add_library(
   src/engine/stagelayout.cpp
   src/engine/synthesis.cpp
   src/engine/synthesis_json.cpp
+  src/engine/timbre_curves.cpp
+  src/engine/timbre_model.cpp
+  src/engine/vocal_timbre_generator.cpp
   src/engine/voicedchain.cpp
   src/io/wav.cpp
   src/net/http_client.cpp
-  src/net/http_server.cpp)
+  src/net/http_server.cpp
+  src/ops/timbre_ops.cpp
+  src/ops/cpu/timbre_ops_cpu.cpp)
 target_include_directories(supercharm_core
                            PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(supercharm_core
+                           PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ops")
 target_link_libraries(supercharm_core PUBLIC insight_core)
 if(SUPERCHARM_ENABLE_TLS AND OpenSSL_FOUND)
   target_link_libraries(supercharm_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
@@ -177,11 +184,26 @@ if(SUPERCHARM_BUILD_TESTS)
   FetchContent_MakeAvailable(googletest)
   include(GoogleTest)
   enable_testing()
-  add_executable(compact_timbre_model_test tests/compact_timbre_model_test.cpp)
-  target_link_libraries(compact_timbre_model_test PRIVATE supercharm_core
-                                                          GTest::gtest_main)
-  supercharm_enable_warnings(compact_timbre_model_test)
-  gtest_discover_tests(compact_timbre_model_test DISCOVERY_MODE PRE_TEST)
+  add_executable(timbre_ops_test tests/timbre_ops_test.cpp)
+  target_link_libraries(timbre_ops_test PRIVATE supercharm_core
+                                                GTest::gtest_main)
+  supercharm_enable_warnings(timbre_ops_test)
+  gtest_discover_tests(timbre_ops_test DISCOVERY_MODE PRE_TEST)
+  add_executable(vocal_timbre_generator_test
+                 tests/vocal_timbre_generator_test.cpp)
+  target_link_libraries(vocal_timbre_generator_test PRIVATE supercharm_core
+                                                            GTest::gtest_main)
+  target_compile_definitions(
+    vocal_timbre_generator_test
+    PRIVATE SUPERCHARM_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+  )
+  supercharm_enable_warnings(vocal_timbre_generator_test)
+  gtest_discover_tests(vocal_timbre_generator_test DISCOVERY_MODE PRE_TEST)
+  add_executable(timbre_model_test tests/timbre_model_test.cpp)
+  target_link_libraries(timbre_model_test PRIVATE supercharm_core
+                                                  GTest::gtest_main)
+  supercharm_enable_warnings(timbre_model_test)
+  gtest_discover_tests(timbre_model_test DISCOVERY_MODE PRE_TEST)
   add_executable(resampler_test tests/resampler_test.cpp)
   target_link_libraries(resampler_test PRIVATE supercharm_core
                                                GTest::gtest_main)
@@ -212,8 +234,15 @@ endif()
 
 set(_supercharm_runtime_targets SuperCharm)
 if(SUPERCHARM_BUILD_TESTS)
-  list(APPEND _supercharm_runtime_targets compact_timbre_model_test
-       resampler_test device_batcher_test synthesis_smoke_test)
+  list(
+    APPEND
+    _supercharm_runtime_targets
+    timbre_ops_test
+    vocal_timbre_generator_test
+    timbre_model_test
+    resampler_test
+    device_batcher_test
+    synthesis_smoke_test)
 endif()
 
 if(TARGET insight_cpu_backend)

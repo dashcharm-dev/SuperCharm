@@ -10,10 +10,12 @@
 #include <vector>
 
 #include "insight/init.h"
-#include "supercharm/engine/compact_timbre_model.h"
 #include "supercharm/engine/device_batcher.h"
+#include "supercharm/engine/timbre_model.h"
 
 namespace {
+
+constexpr int kModelCols = 1000;
 
 void ensure_insight_initialized() {
   static const bool initialized = [] {
@@ -23,50 +25,49 @@ void ensure_insight_initialized() {
   (void)initialized;
 }
 
-void write_u32(std::ofstream& stream, uint32_t value) {
-  stream.write(reinterpret_cast<const char*>(&value), sizeof(value));
+void write_u32_be(std::ofstream& stream, uint32_t value) {
+  const unsigned char bytes[4] = {
+      static_cast<unsigned char>((value >> 24) & 0xffU),
+      static_cast<unsigned char>((value >> 16) & 0xffU),
+      static_cast<unsigned char>((value >> 8) & 0xffU),
+      static_cast<unsigned char>(value & 0xffU)};
+  stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
 }
 
-void write_u64(std::ofstream& stream, uint64_t value) {
-  stream.write(reinterpret_cast<const char*>(&value), sizeof(value));
-}
-
-void write_f32(std::ofstream& stream, float value) {
-  stream.write(reinterpret_cast<const char*>(&value), sizeof(value));
-}
-
-void write_f64(std::ofstream& stream, double value) {
-  stream.write(reinterpret_cast<const char*>(&value), sizeof(value));
-}
-
-std::filesystem::path write_synthetic_model() {
-  const std::filesystem::path path = std::filesystem::temp_directory_path() /
-                                     "supercharm_device_batcher_test.sctm";
-  std::ofstream stream(path, std::ios::binary | std::ios::trunc);
-  const char magic[8] = {'S', 'C', 'T', 'M', '0', '0', '0', '3'};
-  stream.write(magic, sizeof(magic));
-  write_u32(stream, 3);
-  char dtype[16] = {};
-  std::memcpy(dtype, "float32", 7);
-  stream.write(dtype, sizeof(dtype));
-  write_u64(stream, 8);
-  write_u64(stream, 3);
-  write_u64(stream, 3);
-  write_u64(stream, 2);
-  write_u64(stream, 4);
-  write_u64(stream, 2);
-  write_f64(stream, 80.0);
-  write_f64(stream, 0.01);
-  write_f64(stream, 0.05);
-  write_u32(stream, 0);
-  write_u32(stream, 2);
-  write_f64(stream, 0.0);
-  write_f64(stream, 16.0);
-  for (float value : {1.0f, 0.5f, -0.25f, 0.75f}) {
-    write_f32(stream, value);
+void write_f64_le(std::ofstream& stream, double value) {
+  uint64_t bits = 0;
+  std::memcpy(&bits, &value, sizeof(bits));
+  unsigned char bytes[8];
+  for (int i = 0; i < 8; ++i) {
+    bytes[i] = static_cast<unsigned char>((bits >> (8 * i)) & 0xffU);
   }
-  for (float value : {0.0f, 0.25f, 1.0f, -0.5f}) {
-    write_f32(stream, value);
+  stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+}
+
+std::filesystem::path write_valid_model_source() {
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     "supercharm_device_batcher_test.bin";
+  std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+  write_u32_be(stream, 1);
+  write_u32_be(stream, 0x54);
+  write_u32_be(stream, 64);
+  write_u32_be(stream, 8);
+  for (int i = 0; i < 8; ++i) {
+    write_f64_le(stream, 0.0);
+  }
+  write_u32_be(stream, 3);
+  const double phases[3] = {0.0, 1.5707963267948966, 3.1415926535897932};
+  const double amplitudes[3] = {0.5, 1.0, 2.0};
+  for (int i = 0; i < 3; ++i) {
+    write_f64_le(stream, phases[i]);
+    write_f64_le(stream, amplitudes[i]);
+  }
+  write_u32_be(stream, 3);
+  const double control_frequencies[3] = {8.0, 16.0, 24.0};
+  const double control_amplitudes[3] = {1.0, 2.0, 1.0};
+  for (int i = 0; i < 3; ++i) {
+    write_f64_le(stream, control_frequencies[i]);
+    write_f64_le(stream, control_amplitudes[i]);
   }
   return path;
 }
@@ -75,8 +76,8 @@ class DeviceBatcherTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ensure_insight_initialized();
-    model_path_ = write_synthetic_model();
-    model_.emplace(supercharm::engine::CompactTimbreModel::load(
+    model_path_ = write_valid_model_source();
+    model_.emplace(supercharm::engine::TimbreModel::from_fricative_source(
         model_path_.string(), ins::CPUPlace()));
   }
 
@@ -86,22 +87,20 @@ class DeviceBatcherTest : public ::testing::Test {
   }
 
   std::filesystem::path model_path_;
-  std::optional<supercharm::engine::CompactTimbreModel> model_;
+  std::optional<supercharm::engine::TimbreModel> model_;
 };
 
 TEST_F(DeviceBatcherTest, MatchesDirectSamplingAcrossChunks) {
   supercharm::engine::DeviceBatcher batcher(4, 1);
-  std::vector<double> all_rows;
-  std::vector<double> all_weights;
   for (int task = 0; task < 10; ++task) {
     const int row_count = task % 5 + 1;
     std::vector<double> rows(static_cast<size_t>(row_count));
-    std::vector<double> weights(static_cast<size_t>(row_count) * 3);
+    std::vector<double> weights(static_cast<size_t>(row_count) * kModelCols);
     for (int i = 0; i < row_count; ++i) {
       rows[static_cast<size_t>(i)] = 3.5 * task + 1.25 * i;
-      for (int b = 0; b < 3; ++b) {
-        weights[static_cast<size_t>(i) * 3 + static_cast<size_t>(b)] =
-            0.1 * (task + i + b);
+      for (int b = 0; b < kModelCols; ++b) {
+        weights[static_cast<size_t>(i) * kModelCols + static_cast<size_t>(b)] =
+            ((task * 7 + i * 3 + b) % 23) * 0.01;
       }
     }
     const std::vector<double> expected = model_->sample_at_rows(rows, weights);
@@ -129,12 +128,12 @@ TEST_F(DeviceBatcherTest, ConcurrentEvaluationsReturnMatchingResults) {
       const int row_count = (t + k) % 7 + 1;
       TaskInput input;
       input.rows.resize(static_cast<size_t>(row_count));
-      input.weights.resize(static_cast<size_t>(row_count) * 3);
+      input.weights.resize(static_cast<size_t>(row_count) * kModelCols);
       for (int i = 0; i < row_count; ++i) {
         input.rows[static_cast<size_t>(i)] = 0.75 * (t * 31 + k * 7 + i);
-        for (int b = 0; b < 3; ++b) {
-          input.weights[static_cast<size_t>(i) * 3 + static_cast<size_t>(b)] =
-              0.01 * (t + i * 3 + b);
+        for (int b = 0; b < kModelCols; ++b) {
+          input.weights[static_cast<size_t>(i) * kModelCols +
+                        static_cast<size_t>(b)] = ((t + i * 3 + b) % 19) * 0.01;
         }
       }
       input.expected = model_->sample_at_rows(input.rows, input.weights);
@@ -184,12 +183,12 @@ TEST_F(DeviceBatcherTest, DirectConcurrentSamplingMatchesSequential) {
       const int row_count = (t + k) % 7 + 1;
       TaskInput input;
       input.rows.resize(static_cast<size_t>(row_count));
-      input.weights.resize(static_cast<size_t>(row_count) * 3);
+      input.weights.resize(static_cast<size_t>(row_count) * kModelCols);
       for (int i = 0; i < row_count; ++i) {
         input.rows[static_cast<size_t>(i)] = 0.75 * (t * 31 + k * 7 + i);
-        for (int b = 0; b < 3; ++b) {
-          input.weights[static_cast<size_t>(i) * 3 + static_cast<size_t>(b)] =
-              0.01 * (t + i * 3 + b);
+        for (int b = 0; b < kModelCols; ++b) {
+          input.weights[static_cast<size_t>(i) * kModelCols +
+                        static_cast<size_t>(b)] = ((t + i * 3 + b) % 17) * 0.01;
         }
       }
       input.expected = model_->sample_at_rows(input.rows, input.weights);
@@ -236,12 +235,13 @@ TEST_F(DeviceBatcherTest, InterleavedDirectAndBatchedSampling) {
       for (int k = 0; k < kTasksPerThread; ++k) {
         const int row_count = (t + k) % 7 + 1;
         std::vector<double> rows(static_cast<size_t>(row_count));
-        std::vector<double> weights(static_cast<size_t>(row_count) * 3);
+        std::vector<double> weights(static_cast<size_t>(row_count) *
+                                    kModelCols);
         for (int i = 0; i < row_count; ++i) {
           rows[static_cast<size_t>(i)] = 0.75 * (t * 31 + k * 7 + i);
-          for (int b = 0; b < 3; ++b) {
-            weights[static_cast<size_t>(i) * 3 + static_cast<size_t>(b)] =
-                0.01 * (t + i * 3 + b);
+          for (int b = 0; b < kModelCols; ++b) {
+            weights[static_cast<size_t>(i) * kModelCols +
+                    static_cast<size_t>(b)] = ((t + i * 3 + b) % 13) * 0.01;
           }
         }
         const std::vector<double> expected =

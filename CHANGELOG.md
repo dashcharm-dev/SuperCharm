@@ -7,12 +7,10 @@
 - Added architecture, CLI, asset-cache, and branch-edition documentation.
 - Added a CMake skeleton that requires Insight7 and builds `supercharm_core`
   on CPU.
-- Added the NumPy prototype for fitting compact segmented-sinusoid timbre
-  parameters from legacy acceleration matrices and evaluating them on demand.
 - Added the Paddle-style pre-commit/lint configuration baseline.
-- Added compact timbre model `.sctm` binary export, the `CompactTimbreModel`
-  Insight7 evaluator (scalar and batched paths), device-selection helpers, a
-  `SuperCharm` CLI entry (`--version`, `--list-devices`), and CTest coverage.
+- Added the Insight7-backed timbre response evaluator (scalar and batched
+  paths), device-selection helpers, a `SuperCharm` CLI entry (`--version`,
+  `--list-devices`), and CTest coverage.
 - Ported the non-matrix engine foundation modules (planning, expansion,
   envelopes, pitch, rasterization, lane environment, assets, SF2 playback)
   into `supercharm::engine`.
@@ -20,28 +18,26 @@
   `SuperCharm-Frontend`; the backend never reads project files and accepts only
   the standard request payload (stdin or HTTP `POST`) or resampler arguments.
 - Added `spectral_parameters`, `render`, and `synthesis` modules: the backend
-  now synthesizes audio from a standard request using compact vocal and
-  fricative timbre models.
+  now synthesizes audio from a standard request using in-memory vocal and
+  fricative timbre responses.
 - Added `supercharm-synthesis-request-v1` JSON input, WAV PCM16 output, and
   `SuperCharm.exe --synthesize` stdin mode.
-- Compact model format v3 stores exact floating-point cycle counts and supports
-  padded segments, allowing the same evaluator to serve both vocal and
-  fricative responses.
+- Added on-demand timbre generation: vocal responses are computed from the
+  request's six timbre curves, and clear-fricative responses are computed from
+  the voicebank's `unfiltered-clear-fricative.bin` source asset.
 - Added the HTTP daemon (`GET /v1/health`, `POST /v1/synthesize`), Bearer-token
   authentication, loopback-by-default binding checks, and the lightweight
   `--client` standard-request forwarder.
 - Render now collects vocal/fricative response requests into batches evaluated
-  through the Insight7-backed `CompactTimbreModel`; the daemon loads model
-  replicas per selected device and distributes requests across devices.
-- Compact timbre model files store the coefficient dtype as a readable name
-  (`float32`/`float64`); validation errors report actual and supported values.
+  through the Insight7-backed `TimbreModel`; the daemon maintains per-device
+  fricative responses and distributes requests across devices.
   Added `AGENTS.md` with the project's friendly-error standard.
 - Added CUDA backend packaging for `SUPERCHARM_ENABLE_CUDA` (CPU/GPU Insight7
   backend DLLs are copied beside every runtime/test target), executable-local
   backend discovery, and `--list-devices` reporting the active GPU backend.
 - Adopted GoogleTest for C++ unit tests and added the CPU GoogleTest CI
-  workflow; `compact_timbre_model_test` now covers synthetic reference
-  evaluation, friendly dtype errors, and optional GPU-vs-CPU device checks.
+  workflow; `timbre_model_test` covers synthetic reference evaluation and
+  optional GPU-vs-CPU device checks.
 - Implemented UTAU/OpenUtau-compatible `--resampler` and
   `--resampler --client`, plus `POST /v1/resample`: WAV input parsing
   (PCM/float and channel downmix), int12 pitch decoding, automatic source pitch

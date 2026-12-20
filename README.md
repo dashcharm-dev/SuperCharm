@@ -11,7 +11,7 @@ The project is in early development. The backend is being rebuilt as a portable 
 ## Branches
 
 - **`original`** — faithful reconstruction of Dashichang behavior and data formats. It keeps the original acceleration cache assets and original behavior as a baseline.
-- **`main`** — the optimized and refactored backend. It removes disk acceleration-matrix caches, computes the timbre response on the fly in compact form, and provides a modern CLI, daemon, and UTAU/OpenUtau-compatible resampler interface.
+- **`main`** — the optimized and refactored backend. It removes disk acceleration-matrix caches, computes the vocal timbre response on the fly from the request timbre curves, and provides a modern CLI, daemon, and UTAU/OpenUtau-compatible resampler interface.
 
 ## Backend first
 
@@ -43,7 +43,7 @@ When several independent synthesis sequences arrive together, the daemon batches
 
 ## Voicebanks and assets
 
-Voicebanks are user-supplied data packages; they are not hard-coded into the executable. The `main` branch stores compact timbre parameters and computes the spectral response during synthesis; 512 MB/94 MB precomputed acceleration matrices are not distributed as disk assets.
+Voicebanks are user-supplied data packages; they are not hard-coded into the executable. The `main` branch generates the vocal spectral response during synthesis from the request's timbre curves; 512 MB/94 MB precomputed acceleration matrices are not distributed as disk assets.
 
 Large shared assets are referenced by `assets/manifest.json` and stored in a local cache directory. Files are verified by size and SHA-256 before use.
 
@@ -53,8 +53,6 @@ Large shared assets are referenced by `assets/manifest.json` and stored in a loc
 - [`docs/cli.md`](docs/cli.md)
 - [`docs/cache-strategy.md`](docs/cache-strategy.md)
 - [`docs/editions.md`](docs/editions.md)
-- [`docs/compact-timbre-model.md`](docs/compact-timbre-model.md)
-- [`tools/proto/fit_compact_timbre_model.py`](tools/proto/fit_compact_timbre_model.py)
 
 ## Status
 

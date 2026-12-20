@@ -9,15 +9,16 @@ female1-current-vocal-acceleration-1000.bin   # ~512 MB
 clear-fricative-acceleration-1000.bin         # ~94 MB
 ```
 
-The spectral-response layer remains part of synthesis, but it is computed from
-compact timbre parameters during rendering. Small transient buffers may exist
-inside a process; they are never persisted as acceleration-matrix cache files.
+The vocal spectral-response layer remains part of synthesis, but it is
+generated from the request's six timbre curves during rendering. The exact
+64000 x 1000 matrix exists only as a transient in-memory buffer for the
+request; it is never persisted as an acceleration-matrix cache file.
 
-The `original` branch keeps the original files for faithful baseline behavior.
-
-`tools/proto/fit_compact_timbre_model.py --binary-out <file.sctm>` exports the
-compact timbre model; see [compact-timbre-model.md](compact-timbre-model.md)
-for the binary layout and evaluator contract.
+The clear-fricative spectral-response layer is generated from the voicebank's
+`unfiltered-clear-fricative.bin` source asset when the voicebank is loaded.
+Its envelope normalization and 8 Hz band accumulation produce the 11772 x 1000
+matrix in memory only; the matrix is discarded with the voicebank state. The
+`original` branch keeps the original files for faithful baseline behavior.
 
 ## Shared assets
 
