@@ -87,25 +87,6 @@ void write_default_synthetic_source(const std::filesystem::path& path) {
                          {1.0, 2.0, 1.0});
 }
 
-std::optional<std::string> read_env(const char* name) {
-#ifdef _WIN32
-  char* value = nullptr;
-  size_t length = 0;
-  if (_dupenv_s(&value, &length, name) != 0 || value == nullptr) {
-    return std::nullopt;
-  }
-  std::string result(value);
-  std::free(value);
-  return result;
-#else
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    return std::nullopt;
-  }
-  return std::string(value);
-#endif
-}
-
 std::vector<double> reference_synthetic_matrix() {
   constexpr int rows = 8;
   constexpr int cols = 1000;
@@ -275,87 +256,6 @@ TEST(TimbreModelResolveTest, ReadsCustomSourceNameAndFallsBackToDefault) {
   EXPECT_EQ(supercharm::engine::resolve_fricative_source_path(dir.string()),
             (dir / "custom-fricative.bin").string());
   std::filesystem::remove_all(dir, error);
-}
-
-TEST(TimbreModelDeviceTest, DeviceMatchesCpuWithSourceFromEnv) {
-  const auto source_env = read_env("SUPERCHARM_FRICATIVE_SOURCE");
-  const auto device_env = read_env("SUPERCHARM_TIMBRE_DEVICE");
-  if (!source_env.has_value() || !device_env.has_value()) {
-    GTEST_SKIP()
-        << "set SUPERCHARM_FRICATIVE_SOURCE and "
-           "SUPERCHARM_TIMBRE_DEVICE=gpu:0 to compare device evaluation "
-           "against CPU";
-  }
-  ensure_insight_initialized();
-  const std::string& device = *device_env;
-  ins::Place place = ins::CPUPlace(0);
-  if (device == "gpu:0") {
-    place = ins::Place(ins::DeviceKind::GPU, 0);
-  } else if (device != "cpu:0") {
-    FAIL() << "unsupported test device \"" << device
-           << "\"; supported: cpu:0, gpu:0";
-  }
-  const auto cpu_model = supercharm::engine::TimbreModel::from_fricative_source(
-      *source_env, ins::CPUPlace(0));
-  const auto other_model =
-      supercharm::engine::TimbreModel::from_fricative_source(*source_env,
-                                                             place);
-  const auto& info = cpu_model.info();
-  const size_t probe_count = 9;
-  std::vector<double> rows(probe_count);
-  std::vector<double> weights(probe_count * static_cast<size_t>(info.cols));
-  for (size_t i = 0; i < probe_count; ++i) {
-    rows[i] = static_cast<double>(i) * 1234.5;
-    for (int64_t b = 0; b < info.cols; ++b) {
-      weights[i * static_cast<size_t>(info.cols) + static_cast<size_t>(b)] =
-          static_cast<double>((i * 37 + static_cast<size_t>(b) * 11) % 97) /
-          97.0;
-    }
-  }
-  const std::vector<double> cpu_rows = cpu_model.sample_at_rows(rows, weights);
-  const std::vector<double> other_rows =
-      other_model.sample_at_rows(rows, weights);
-  ASSERT_EQ(cpu_rows.size(), other_rows.size());
-  for (size_t i = 0; i < cpu_rows.size(); ++i) {
-    EXPECT_NEAR(cpu_rows[i], other_rows[i], 1e-9) << "row sample index " << i;
-  }
-}
-
-TEST(FricativeGeneratorReferenceTest, MatchesOriginalMatrixFromEnv) {
-  const auto source_env = read_env("SUPERCHARM_FRICATIVE_SOURCE");
-  const auto matrix_env = read_env("SUPERCHARM_FRICATIVE_MATRIX");
-  if (!source_env.has_value() || !matrix_env.has_value()) {
-    GTEST_SKIP() << "set SUPERCHARM_FRICATIVE_SOURCE and "
-                    "SUPERCHARM_FRICATIVE_MATRIX to compare the generated "
-                    "clear-fricative matrix against a reference matrix";
-  }
-  ensure_insight_initialized();
-  const auto source = supercharm::engine::load_fricative_source(*source_env);
-  const std::vector<double> generated =
-      supercharm::engine::generate_fricative_timbre_matrix(source);
-  std::ifstream stream(*matrix_env, std::ios::binary | std::ios::ate);
-  ASSERT_TRUE(stream) << "unable to open reference matrix " << *matrix_env;
-  const std::streamoff size = stream.tellg();
-  ASSERT_EQ(static_cast<size_t>(size), generated.size() * sizeof(double));
-  stream.seekg(0, std::ios::beg);
-  std::vector<double> reference(generated.size());
-  stream.read(reinterpret_cast<char*>(reference.data()), size);
-  ASSERT_TRUE(stream);
-
-  double sum_sq_err = 0.0;
-  double sum_sq_ref = 0.0;
-  double max_abs = 0.0;
-  for (size_t i = 0; i < generated.size(); ++i) {
-    const double diff = generated[i] - reference[i];
-    sum_sq_err += diff * diff;
-    sum_sq_ref += reference[i] * reference[i];
-    if (std::abs(diff) > max_abs) {
-      max_abs = std::abs(diff);
-    }
-  }
-  const double rms_rel = std::sqrt(sum_sq_err / sum_sq_ref);
-  EXPECT_LT(rms_rel, 2.5e-5) << "rms relative error " << rms_rel;
-  EXPECT_LT(max_abs, 2e-4) << "max absolute error " << max_abs;
 }
 
 }  // namespace

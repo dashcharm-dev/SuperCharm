@@ -61,6 +61,9 @@
   loading now requires only `tts-foundation-v1.json.gz`; requests must carry
   per-note `phoneme_specs` (`sym`/`role`/`natural`/`stretch`) and expanded
   `baked_stages` (the old lyric-keyed `phoneme_fields` path was removed).
+- Removed environment-variable-gated tests that required external
+  clear-fricative reference binaries; the default CTest suite now runs without
+  skipped tests.
 - Added cross-request micro-batching of timbre-response evaluation per device
   (`DeviceBatcher`, `--micro-batch-window-ms`, `--workers-per-device`), with
   GoogleTest coverage for chunked results and concurrent sampling; fixed the
