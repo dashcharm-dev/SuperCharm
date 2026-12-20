@@ -4,18 +4,49 @@
 
 # SuperCharm
 
-**SuperCharm** (Chinese: 超市唱) is a clean-room reconstruction and optimization project for the AllSing / Dashichang singing synthesis engine and local backend. The original service `dashichang.work` is still revived from time to time, but remains unstable.
+**SuperCharm** (Chinese: 超市唱) is a clean-room reconstruction and optimization project for the AllSing / Dashichang singing synthesis engine and local backend. The Chinese name 超市唱 is shortened from 超级大市唱. The original service `dashichang.work` is still revived from time to time, but remains unstable.
 
-The project is in early development. The backend is being rebuilt as a portable C++ application, with Insight7 as the array/GPU execution layer.
+This repository is the backend of the SuperCharm project, implemented as a cross-platform C++ application.
+
+## Build and run
+
+### Requirements
+
+- CMake 3.20 or newer
+- A C++17 compiler (such as GCC 11+, Clang 14+, or MSVC 2022+)
+- Git
+- Ninja (recommended; omit `-G Ninja` to use the default generator)
+- Optional: NVIDIA driver and CUDA Toolkit 12.x for the NVIDIA GPU backend
+- Optional: Python 3 for the daemon integration test
+- Optional: OpenSSL for built-in TLS support
+
+### Build from source
+
+```bash
+git clone https://github.com/dashcharm-dev/SuperCharm.git
+cd SuperCharm
+git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insight7.git third_party/Insight7
+
+# CPU build
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+# Optional: NVIDIA GPU backend (requires an NVIDIA driver and CUDA Toolkit 12.x; keep commented if not needed)
+# cmake -S . -B build-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=ON
+# cmake --build build-cuda
+```
+
+On Windows, run these commands from a Visual Studio developer command prompt (or another shell where CMake can find the C++ compiler). The built executable is `build\SuperCharm.exe` on Windows and `build/SuperCharm` on Linux/macOS.
 
 ## Branches
 
-- **`original`** — faithful reconstruction of Dashichang behavior and data formats. It keeps the original acceleration cache assets and original behavior as a baseline.
-- **`main`** — the optimized and refactored backend. It removes disk acceleration-matrix caches, computes the vocal timbre response on the fly from the request timbre curves, and provides a modern CLI, daemon, and UTAU/OpenUtau-compatible resampler interface.
+- **`main`** — the refactored and optimized backend, providing a modern CLI, resident daemon, multi-device batching, and a UTAU/OpenUtau-compatible resampler interface.
+- **`original`** — a faithful reconstruction of Dashichang behavior and data formats, kept as a behavioral reference baseline.
 
-## Backend first
+## Project overview
 
-`SuperCharm.exe` is a backend-only executable. The editor UI is a separate repository, `SuperCharm-Frontend`.
+This repository is the backend of the SuperCharm project. `SuperCharm.exe` provides singing synthesis, a resident HTTP daemon, and a UTAU/OpenUtau-compatible resampler interface. The frontend lives in the [SuperCharm-Frontend](https://github.com/dashcharm-dev/SuperCharm-Frontend) repository.
 
 ```text
 # One-shot renderer (UTAU/OpenUtau-compatible argument layout)
@@ -28,29 +59,21 @@ SuperCharm.exe --resampler --client --host 127.0.0.1 --port 8693 <arguments...>
 SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 ```
 
-The backend daemon listens on `127.0.0.1:8693` by default. `SuperCharm-Frontend` serves its local editor on port `8694`. Non-loopback bindings require an authentication token; TLS is supported for direct public deployment or can be terminated by a reverse proxy.
+The backend daemon listens on `127.0.0.1:8693` by default. The frontend serves its local editor on port `8694`. Non-loopback bindings require an authentication token; TLS is supported for direct public deployment or can be terminated by a reverse proxy.
 
 ## Devices and batching
 
-Insight7 is a required dependency of the `main` backend.
+SuperCharm uses [Insight7](https://github.com/dashcharm-dev/Insight7) as its backend compute runtime. Insight7 is a device-agnostic, language-agnostic computing framework; because Insight7 supports CPU and GPU execution, SuperCharm likewise supports both CPU and GPU devices.
 
 - `--device auto` uses available GPUs, otherwise CPU.
 - `--device gpu` uses all available GPUs.
-- `--device gpu:0` / `--device gpu:1` pins synthesis to one GPU.
+- `--device gpu:0` / `--device gpu:1` uses GPU 0 or GPU 1.
 - `--device cpu:0` forces CPU execution.
 
-When several independent synthesis sequences arrive together, the daemon batches compatible work and schedules batches across all selected GPUs instead of running them one by one.
-
-## Voicebanks and assets
-
-Voicebanks are user-supplied data packages; they are not hard-coded into the executable. The `main` branch generates the vocal spectral response during synthesis from the request's timbre curves; 512 MB/94 MB precomputed acceleration matrices are not distributed as disk assets.
+When several independent synthesis sequences arrive together, the daemon batches compatible work and schedules batches across the selected devices instead of running them one by one.
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md)
-- [`docs/cli.md`](docs/cli.md)
-- [`docs/editions.md`](docs/editions.md)
-
-## Status
-
-The repository is under active construction. APIs and data-file formats may change until the backend interface is stable.
+- [`docs/architecture.md`](docs/architecture.md) — backend architecture, synthesis pipeline, execution scheduling, and client/daemon boundaries.
+- [`docs/cli.md`](docs/cli.md) — command-line options, resampler/daemon usage, multi-voicebank setup, and remote deployment.
+- [`docs/editions.md`](docs/editions.md) — positioning and differences between the `main` and `original` branches.

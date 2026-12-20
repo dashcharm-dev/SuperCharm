@@ -75,7 +75,7 @@ repos:
     rev: v1.5.1
     hooks:
       - id: cmakelint
-        args: [--config=./tools/codestyle/.cmakelintrc]
+        args: [--config=./.cmakelintrc]
   - repo: https://github.com/PFCCLab/yamlfmt-pre-commit-mirror.git
     rev: v0.21.0
     hooks:

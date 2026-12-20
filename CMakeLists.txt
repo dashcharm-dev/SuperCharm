@@ -255,11 +255,3 @@ if(TARGET insight_cuda_backend)
         "$<TARGET_FILE:insight_cuda_backend>" "$<TARGET_FILE_DIR:${_target}>")
   endforeach()
 endif()
-
-add_custom_command(
-  TARGET SuperCharm
-  POST_BUILD
-  COMMAND
-    ${CMAKE_COMMAND} -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/openutau/SuperCharm.yaml"
-    "$<TARGET_FILE_DIR:SuperCharm>")
