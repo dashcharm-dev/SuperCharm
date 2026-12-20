@@ -37,19 +37,6 @@ if(SUPERCHARM_ENABLE_TLS)
   endif()
 endif()
 
-set(SUPERCHARM_ASSET_MANIFEST
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/manifest.json"
-    CACHE FILEPATH "Asset manifest path")
-set(SUPERCHARM_ASSETS_DIR
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/cache"
-    CACHE PATH "Local asset cache directory")
-set(SUPERCHARM_AI_STUDIO_REPO
-    ""
-    CACHE STRING
-          "AI Studio dataset git repository URL; empty disables fetching")
-
-include(cmake/EnsureAssets.cmake)
-
 set(SUPERCHARM_INSIGHT7_DIR
     ""
     CACHE PATH "Path to the Insight7 source checkout")
@@ -133,7 +120,6 @@ add_library(
   src/engine/renderdeps.cpp
   src/engine/resampler.cpp
   src/engine/scoreplan.cpp
-  src/engine/sf2player.cpp
   src/engine/spectral_parameters.cpp
   src/engine/stagelayout.cpp
   src/engine/synthesis.cpp

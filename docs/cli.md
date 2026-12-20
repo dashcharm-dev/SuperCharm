@@ -140,7 +140,7 @@ SuperCharm.exe --backend-daemon --voicebank-manifest <voices.json> ...
   "banks": [
     {
       "name": "zhaolei",
-      "voicebank": "assets/voicebank/zhaolei"
+      "voicebank": "voicebanks/zhaolei"
     }
   ]
 }
@@ -177,14 +177,3 @@ A non-loopback bind without a token is rejected. Built-in TLS requires a build
 with OpenSSL (`SUPERCHARM_ENABLE_TLS=ON`, the default when OpenSSL is found).
 The frontend repository owns its own port `8694`; it is not served by
 `SuperCharm.exe`.
-
-## Assets
-
-```text
---assets-dir <path>       # override assets/cache
---manifest <path>         # override assets/manifest.json
-```
-
-Large assets are never downloaded implicitly when the manifest is empty or the
-AI Studio repository is not configured; the missing-file error tells the user
-where to place or fetch the asset.

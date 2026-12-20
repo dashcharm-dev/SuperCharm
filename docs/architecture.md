@@ -33,7 +33,7 @@ f0, phase, envelopes, technique events
         +--> fricative response: source position + band weights -> sample
         |
         v
-normalization, lane mixing, instrument rows, WAV output
+normalization, lane mixing, WAV output
 ```
 
 ### Timbre response computed on demand

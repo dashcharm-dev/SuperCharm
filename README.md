@@ -45,13 +45,10 @@ When several independent synthesis sequences arrive together, the daemon batches
 
 Voicebanks are user-supplied data packages; they are not hard-coded into the executable. The `main` branch generates the vocal spectral response during synthesis from the request's timbre curves; 512 MB/94 MB precomputed acceleration matrices are not distributed as disk assets.
 
-Large shared assets are referenced by `assets/manifest.json` and stored in a local cache directory. Files are verified by size and SHA-256 before use.
-
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md)
 - [`docs/cli.md`](docs/cli.md)
-- [`docs/cache-strategy.md`](docs/cache-strategy.md)
 - [`docs/editions.md`](docs/editions.md)
 
 ## Status

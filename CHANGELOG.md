@@ -4,7 +4,7 @@
 
 - Initialized the backend-only SuperCharm repository with `original` and `main`
   branch conventions.
-- Added architecture, CLI, asset-cache, and branch-edition documentation.
+- Added architecture, CLI, and branch-edition documentation.
 - Added a CMake skeleton that requires Insight7 and builds `supercharm_core`
   on CPU.
 - Added the Paddle-style pre-commit/lint configuration baseline.
@@ -12,7 +12,7 @@
   paths), device-selection helpers, a `SuperCharm` CLI entry (`--version`,
   `--list-devices`), and CTest coverage.
 - Ported the non-matrix engine foundation modules (planning, expansion,
-  envelopes, pitch, rasterization, lane environment, assets, SF2 playback)
+  envelopes, pitch, rasterization, lane environment, voicebank loading)
   into `supercharm::engine`.
 - Backend boundary: `.dsc` project parsing belongs exclusively to
   `SuperCharm-Frontend`; the backend never reads project files and accepts only

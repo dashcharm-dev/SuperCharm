@@ -45,13 +45,10 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 
 聲庫是使用者提供的通用資料包，不會被硬編碼進可執行檔。`main` 分支在合成時依請求中的音色曲線即時生成聲帶音頻譜響應；不會分發 512MB/94MB 的預計算加速矩陣檔案。
 
-大型資產透過 `assets/manifest.json` 描述，存放在本地快取目錄中；使用前會校驗檔案大小與 SHA-256。
-
 ## 文件
 
 - [`docs/architecture.md`](docs/architecture.md)
 - [`docs/cli.md`](docs/cli.md)
-- [`docs/cache-strategy.md`](docs/cache-strategy.md)
 - [`docs/editions.md`](docs/editions.md)
 
 ## 狀態

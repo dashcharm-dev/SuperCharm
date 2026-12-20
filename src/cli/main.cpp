@@ -61,8 +61,6 @@ struct CliOptions {
   int port = 8693;
   std::string device = "auto";
   std::string auth_token_file;
-  std::string assets_dir;
-  std::string manifest;
   std::string tls_cert;
   std::string tls_key;
   std::string voicebank_dir;
@@ -118,9 +116,6 @@ void print_usage(std::ostream& out) {
          "daemon serving\n"
       << "  --tls-cert <cert.pem>        TLS certificate path\n"
       << "  --tls-key <key.pem>          TLS private key path\n"
-      << "  --assets-dir <path>          Override the local asset cache "
-         "directory\n"
-      << "  --manifest <path>            Override the asset manifest path\n"
       << "  --voicebank <dir>            Voicebank asset directory\n"
       << "  --voicebank-manifest <path>  JSON manifest listing multiple named "
          "voicebanks\n"
@@ -244,10 +239,6 @@ CliOptions parse_args(int argc, char** argv) {
       options.workers_per_device = workers;
     } else if (arg == "--auth-token-file") {
       options.auth_token_file = require_value(argc, argv, i, arg);
-    } else if (arg == "--assets-dir") {
-      options.assets_dir = require_value(argc, argv, i, arg);
-    } else if (arg == "--manifest") {
-      options.manifest = require_value(argc, argv, i, arg);
     } else if (arg == "--resampler-only") {
       options.resampler_only = true;
     } else if (arg == "--idle-exit-seconds") {

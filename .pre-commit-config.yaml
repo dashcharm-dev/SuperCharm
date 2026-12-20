@@ -1,8 +1,7 @@
 exclude: |
   (?x)^(
     third_party/.+|
-    build/.+|
-    assets/cache/.+
+    build/.+
   )$
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

@@ -45,13 +45,10 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 
 声库是用户提供的通用数据包，不会被硬编码进可执行文件。`main` 分支在合成时根据请求中的音色曲线现场生成声带音频谱响应；不会分发 512MB/94MB 的预计算加速矩阵文件。
 
-大资产通过 `assets/manifest.json` 描述，存放在本地缓存目录中；使用前会校验文件大小与 SHA-256。
-
 ## 文档
 
 - [`docs/architecture.md`](docs/architecture.md)
 - [`docs/cli.md`](docs/cli.md)
-- [`docs/cache-strategy.md`](docs/cache-strategy.md)
 - [`docs/editions.md`](docs/editions.md)
 
 ## 状态

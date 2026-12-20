@@ -4,9 +4,6 @@
 /out/
 /cmake-build-*/
 
-# Local asset cache
-/assets/cache/
-
 # Python
 __pycache__/
 *.py[cod]
