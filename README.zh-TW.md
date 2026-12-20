@@ -30,11 +30,16 @@ git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insigh
 # CPU 建置（未安裝 OpenSSL 時請在設定指令末尾加入 -DSUPERCHARM_ENABLE_TLS=OFF）
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF
 cmake --build build
-ctest --test-dir build --output-on-failure
+
+# 選用：CPU 測試（不需要時請保持註解）
+# ctest --test-dir build --output-on-failure
 
 # 選用：編譯 NVIDIA GPU 後端（需要 NVIDIA 顯示卡驅動程式與 CUDA Toolkit 12.x；不需要時請保持註解）
 # cmake -S . -B build-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=ON
 # cmake --build build-cuda
+
+# 選用：GPU 建置下的測試（不需要時請保持註解）
+# ctest --test-dir build-cuda --output-on-failure
 ```
 
 Windows 請在 Visual Studio 開發人員命令提示字元中執行上述指令（或確保 CMake 能找到 C++ 編譯器）。編譯產物在 Windows 下為 `build\SuperCharm.exe`，在 Linux/macOS 下為 `build/SuperCharm`。
