@@ -1025,31 +1025,45 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
             if (job->request.vocal_timbre.has_value()) {
               const uint64_t key = supercharm::engine::timbre_curves_checksum(
                   *job->request.vocal_timbre);
-              std::lock_guard<std::mutex> cache_lock(
-                  device->vocal_models_mutex);
-              auto it = device->vocal_models.find(key);
-              if (it != device->vocal_models.end()) {
-                vocal_model = it->second;
+              const auto mark_recent = [device](uint64_t cached_key) {
                 auto lru_it = std::find(device->vocal_model_lru.begin(),
                                         device->vocal_model_lru.end(),
-                                        key);
+                                        cached_key);
                 if (lru_it != device->vocal_model_lru.end()) {
                   device->vocal_model_lru.erase(lru_it);
                 }
-                device->vocal_model_lru.push_back(key);
-              } else {
+                device->vocal_model_lru.push_back(cached_key);
+              };
+              {
+                std::lock_guard<std::mutex> cache_lock(
+                    device->vocal_models_mutex);
+                auto it = device->vocal_models.find(key);
+                if (it != device->vocal_models.end()) {
+                  vocal_model = it->second;
+                  mark_recent(key);
+                }
+              }
+              if (!vocal_model) {
                 auto generated =
                     std::make_shared<supercharm::engine::TimbreModel>(
                         supercharm::engine::TimbreModel::from_timbre_curves(
                             *job->request.vocal_timbre, device->place));
-                while (device->vocal_models.size() >= kMaxCachedVocalModels) {
-                  const uint64_t evicted = device->vocal_model_lru.front();
-                  device->vocal_model_lru.pop_front();
-                  device->vocal_models.erase(evicted);
+                std::lock_guard<std::mutex> cache_lock(
+                    device->vocal_models_mutex);
+                auto it = device->vocal_models.find(key);
+                if (it != device->vocal_models.end()) {
+                  vocal_model = it->second;
+                  mark_recent(key);
+                } else {
+                  while (device->vocal_models.size() >= kMaxCachedVocalModels) {
+                    const uint64_t evicted = device->vocal_model_lru.front();
+                    device->vocal_model_lru.pop_front();
+                    device->vocal_models.erase(evicted);
+                  }
+                  device->vocal_models.emplace(key, generated);
+                  device->vocal_model_lru.push_back(key);
+                  vocal_model = std::move(generated);
                 }
-                device->vocal_models.emplace(key, generated);
-                device->vocal_model_lru.push_back(key);
-                vocal_model = std::move(generated);
               }
             }
             result = supercharm::engine::synthesize(
