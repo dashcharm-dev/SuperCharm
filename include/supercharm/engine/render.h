@@ -36,10 +36,8 @@ struct RenderOut {
   std::vector<double> mix;
 };
 
-using TimbreResponseEvaluator =
-    std::function<std::vector<double>(const TimbreModel& model,
-                                      std::vector<double> rows,
-                                      std::vector<double> weights)>;
+using TimbreResponseEvaluator = std::function<std::vector<double>(
+    const TimbreModel& model, const ins::RowDotBatch<double>& batch)>;
 
 std::optional<RenderOut> render(
     const RenderPlan& plan,

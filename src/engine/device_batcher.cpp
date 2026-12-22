@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
-#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -35,10 +34,26 @@ void DeviceBatcher::stop() {
 std::vector<double> DeviceBatcher::evaluate(const TimbreModel& model,
                                             std::vector<double> rows,
                                             std::vector<double> weights) {
+  const auto width = static_cast<size_t>(model.info().cols);
+  if (!width || weights.size() / width != rows.size() ||
+      weights.size() % width) {
+    throw std::invalid_argument(
+        "got " + std::to_string(weights.size()) + " weights, expected " +
+        std::to_string(rows.size()) + " rows of " + std::to_string(width));
+  }
+  ins::RowDotBatch<double> batch(model.stored_bands());
+  batch.reserve(rows.size(), rows.size() * batch.width());
+  for (size_t i = 0; i < rows.size(); ++i) {
+    batch.append(rows[i], 0, weights.data() + i * width, batch.width());
+  }
+  return evaluate(model, batch);
+}
+
+std::vector<double> DeviceBatcher::evaluate(
+    const TimbreModel& model, const ins::RowDotBatch<double>& batch) {
   auto task = std::make_shared<Task>();
   task->model = &model;
-  task->rows = std::move(rows);
-  task->weights = std::move(weights);
+  task->batch = &batch;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stop_) {
@@ -89,7 +104,7 @@ void DeviceBatcher::run() {
         std::vector<std::size_t> row_counts;
         std::size_t total_rows = 0;
         while (index < group_tasks.size()) {
-          const std::size_t rows = group_tasks[index]->rows.size();
+          const std::size_t rows = group_tasks[index]->batch->size();
           if (!chunk.empty() && total_rows + rows > max_rows_) {
             break;
           }
@@ -102,26 +117,18 @@ void DeviceBatcher::run() {
         std::exception_ptr error;
         try {
           if (chunk.size() == 1) {
-            values = model.sample_at_rows(chunk[0]->rows, chunk[0]->weights);
+            values = model.sample_batch(*chunk[0]->batch);
           } else {
-            std::vector<double> combined_rows;
-            std::vector<double> combined_weights;
-            combined_rows.reserve(total_rows);
+            ins::RowDotBatch<double> combined(model.stored_bands());
             std::size_t total_weight_values = 0;
             for (const auto& task : chunk) {
-              total_weight_values += task->weights.size();
+              total_weight_values += task->batch->weight_count();
             }
-            combined_weights.reserve(total_weight_values);
+            combined.reserve(total_rows, total_weight_values);
             for (const auto& task : chunk) {
-              combined_rows.insert(combined_rows.end(),
-                                   std::make_move_iterator(task->rows.begin()),
-                                   std::make_move_iterator(task->rows.end()));
-              combined_weights.insert(
-                  combined_weights.end(),
-                  std::make_move_iterator(task->weights.begin()),
-                  std::make_move_iterator(task->weights.end()));
+              combined.extend(*task->batch);
             }
-            values = model.sample_at_rows(combined_rows, combined_weights);
+            values = model.sample_batch(combined);
           }
           if (values.size() != total_rows) {
             throw std::runtime_error("timbre response evaluator returned " +

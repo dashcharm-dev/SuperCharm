@@ -1,18 +1,22 @@
 #include "supercharm/engine/vocal_timbre_generator.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "insight/ops/transpose_upload.h"
 #include "supercharm/ops/timbre_ops.h"
 
 namespace supercharm::engine {
 namespace {
 
+constexpr int kHarmonics = 50;
 constexpr int kParam3 = 4;
 constexpr int kRefF0 = 80;
 constexpr int kBaseRate = 16000;
@@ -89,7 +93,7 @@ HarmonicBinRange harmonic_bin_range(int h) {
 
 int max_used_band() {
   int max_band = 0;
-  for (int h = 1; h <= 50; ++h) {
+  for (int h = 1; h <= kHarmonics; ++h) {
     const HarmonicBinRange range = harmonic_bin_range(h);
     const int n = range.a4 * kParam3 * 400 - 1;
     const int band = (range.end * 8000) / n;
@@ -179,9 +183,25 @@ void accumulate_harmonic(const TimbreCurves& curves,
   }
   const int half_window = 800 * range.a4;
   const int n = range.a4 * kParam3 * 400 - 1;
-  const supercharm::ops::HarmonicSpectrumTables tables =
-      supercharm::ops::make_harmonic_spectrum_tables(
-          n, half_window, range.start, range.end, place);
+  // Bin ranges and windows depend only on the harmonic. Publish each CPU
+  // table once, including when several voice models are built concurrently.
+  struct Spectrum {
+    std::once_flag ready;
+    supercharm::ops::HarmonicSpectrumTables tables;
+  };
+  static std::array<Spectrum, kHarmonics> spectra;
+  auto& entry = spectra[static_cast<size_t>(h - 1)];
+  const auto build = [&] {
+    return supercharm::ops::make_harmonic_spectrum_tables(
+        n, half_window, range.start, range.end, place);
+  };
+  supercharm::ops::HarmonicSpectrumTables device_tables;
+  if (place.is_cpu()) {
+    std::call_once(entry.ready, [&] { entry.tables = build(); });
+  } else {
+    device_tables = build();
+  }
+  const auto& tables = place.is_cpu() ? entry.tables : device_tables;
   supercharm::ops::HarmonicSpectrumSpec spec;
   spec.n = n;
   spec.half_window = half_window;
@@ -203,7 +223,7 @@ void generate_band_matrix(const TimbreCurves& curves,
       0.0);
   supercharm::ops::ShapeSampler sampler(place);
   uint32_t rng_state = 0;
-  for (int h = 1; h <= 50; ++h) {
+  for (int h = 1; h <= kHarmonics; ++h) {
     accumulate_harmonic(
         curves, &sampler, h, &rng_state, selected_bands, band_matrix, place);
   }
@@ -223,6 +243,15 @@ std::vector<int> normalize_selected_bands(const std::vector<int>& bands) {
 }
 
 }  // namespace
+
+ins::Array generate_vocal_timbre_array(const TimbreCurves& curves,
+                                       const ins::Place& place) {
+  const int used_bands = max_used_band() + 1;
+  std::vector<double> band_matrix;
+  generate_band_matrix(curves, {}, ins::CPUPlace(), used_bands, &band_matrix);
+  return ins::transpose_upload(
+      band_matrix, used_bands, kVocalTimbreRows, place);
+}
 
 std::vector<double> generate_vocal_timbre_matrix(const TimbreCurves& curves) {
   const int used_bands = max_used_band() + 1;

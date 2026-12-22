@@ -5,14 +5,14 @@
 
 namespace supercharm::engine {
 
-void applyLowHarmonicRetention(std::vector<double>& weights,
-                               double ref_f0,
-                               const VocalControls& controls,
-                               double scale,
-                               double eff_mult,
-                               const double* tail_fade) {
+int applyLowHarmonicRetention(std::vector<double>& weights,
+                              double ref_f0,
+                              const VocalControls& controls,
+                              double scale,
+                              double eff_mult,
+                              const double* tail_fade) {
   if (!controls.preserveLowHarmonics || weights.empty()) {
-    return;
+    return 0;
   }
   const double k1 = controls.firstHarmonicGain;
   const double k2 = controls.secondHarmonicGain;
@@ -59,20 +59,21 @@ void applyLowHarmonicRetention(std::vector<double>& weights,
   for (double i = n2_start; i <= n2; i++) {
     weights[static_cast<size_t>(i)] += a2;
   }
+  return static_cast<int>(n2) + 1;
 }
 
-void fillVocalBandWeights(std::vector<double>& weights,
-                          const std::vector<std::optional<Slot3>>& start_slots,
-                          const std::vector<std::optional<Slot3>>& end_slots,
-                          double morph,
-                          double tract_scale,
-                          double fundamental_hz,
-                          double ref_f0,
-                          const VocalControls& controls,
-                          const Gains& gains,
-                          double row_mult,
-                          const double* low_harmonic_tail_fade,
-                          bool fixed_weights) {
+int fillVocalBandWeights(std::vector<double>& weights,
+                         const std::vector<std::optional<Slot3>>& start_slots,
+                         const std::vector<std::optional<Slot3>>& end_slots,
+                         double morph,
+                         double tract_scale,
+                         double fundamental_hz,
+                         double ref_f0,
+                         const VocalControls& controls,
+                         const Gains& gains,
+                         double row_mult,
+                         const double* low_harmonic_tail_fade,
+                         bool fixed_weights) {
   std::fill(weights.begin(), weights.end(), 0.0);
   const double scale = fundamental_hz / ref_f0;
   const double eff_mult = row_mult > 1 ? row_mult : 1;
@@ -167,12 +168,15 @@ void fillVocalBandWeights(std::vector<double>& weights,
       weight = filtered < 1e-8 ? 0 : filtered;
     }
   }
-  applyLowHarmonicRetention(weights,
-                            ref_f0,
-                            controls,
-                            scale * eff_mult,
-                            eff_mult,
-                            low_harmonic_tail_fade);
+  const int retained = applyLowHarmonicRetention(weights,
+                                                 ref_f0,
+                                                 controls,
+                                                 scale * eff_mult,
+                                                 eff_mult,
+                                                 low_harmonic_tail_fade);
+  int end = std::max(retained, touched_hi + 1);
+  while (end > 0 && weights[static_cast<size_t>(end - 1)] == 0) --end;
+  return end;
 }
 
 void fillClearBandWeights(std::vector<double>& weights,

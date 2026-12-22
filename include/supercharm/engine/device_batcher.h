@@ -26,13 +26,15 @@ class DeviceBatcher {
                                std::vector<double> rows,
                                std::vector<double> weights);
 
+  std::vector<double> evaluate(const TimbreModel& model,
+                               const ins::RowDotBatch<double>& batch);
   void stop();
 
  private:
   struct Task {
     const TimbreModel* model = nullptr;
-    std::vector<double> rows;
-    std::vector<double> weights;
+    // evaluate blocks until the worker finishes reading this batch.
+    const ins::RowDotBatch<double>* batch = nullptr;
     std::vector<double> result;
     std::exception_ptr error;
     std::mutex mutex;

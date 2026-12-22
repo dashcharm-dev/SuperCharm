@@ -12,6 +12,7 @@
 #include "insight/init.h"
 #include "supercharm/engine/synthesis_json.h"
 #include "supercharm/engine/timbre_curves.h"
+#include "supercharm/engine/timbre_model.h"
 #include "supercharm/engine/vocal_timbre_generator.h"
 #include "tests/insight_test_runtime.h"
 
@@ -98,6 +99,31 @@ TEST(VocalTimbreGeneratorTest, SelectedBandsMatchOriginSamples) {
     EXPECT_NEAR(it->values[static_cast<size_t>(point.row)], point.value, 1e-9)
         << "band=" << point.band << " row=" << point.row;
   }
+}
+
+TEST(VocalTimbreGeneratorTest, CompactModelPreservesLogicalBandStride) {
+  ensure_insight_initialized();
+  std::string error;
+  const auto curves = supercharm::engine::parse_timbre_curves_text(
+      read_text_file(std::string(SUPERCHARM_FIXTURES_DIR) +
+                     "/timbre_meinv8.json"),
+      &error);
+  ASSERT_TRUE(curves.has_value()) << error;
+  const auto model =
+      supercharm::engine::TimbreModel::from_timbre_curves(*curves);
+  ASSERT_EQ(model.info().cols, 1000);
+  ASSERT_LT(model.stored_bands(), 1000u);
+  std::vector<double> weights(3000, 0.0);
+  weights[10] = 1.0;
+  weights[999] = 123.0;
+  weights[1400] = 1.0;
+  weights[2000 + model.stored_bands()] = 1.0;
+  const auto values = model.sample_at_rows({200.0, 400.0, 0.0}, weights);
+  ASSERT_EQ(values.size(), 3u);
+  EXPECT_NEAR(values[0], 0.9008764145536434, 1e-9);
+  EXPECT_NEAR(values[1], -0.0036352669503265777, 1e-9);
+  EXPECT_EQ(values[2], 0.0);
+  EXPECT_EQ(values[1], model.sample_at_row(400.0, weights.data() + 1000));
 }
 
 TEST(VocalTimbreRequestTest, ParsesTimbreFromStandardRequest) {
