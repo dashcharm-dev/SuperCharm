@@ -27,8 +27,6 @@ double extraWidth(double fw) { return clamp((fw - 2) / 3, 0, 1); }
 
 double edgeWidthHz(double fw) { return 195 + 1005 * extraWidth(fw); }
 
-double frequencyGridHz(int i) { return 8 * (static_cast<double>(i) + 0.5); }
-
 double edgeWindow(int k) {
   if (k >= 0 && k < 50000) {
     static const std::array<double, 50000> kTable = [] {
@@ -43,7 +41,12 @@ double edgeWindow(int k) {
   return std::cos((M_PI * k) / 50000);
 }
 
-double frequencyToBandIndex(double f) { return roundHalfAway(f / 8 - 0.5); }
+double frequencyToBandIndex(double f) {
+  // For positive grid coordinates, half-away rounding of f/8 - 0.5
+  // selects the containing 8 Hz band. Keep the original zero tie at -1.
+  if (f >= 4 && f <= 8000) return static_cast<int>(f / 8);
+  return roundHalfAway(f / 8 - 0.5);
+}
 
 double mapInteger(double o0, double o1, double i0, double i1, double v) {
   if (i0 == i1) return toInt32((o0 + o1) / 2);
@@ -94,7 +97,7 @@ void addInterval(std::vector<double>& weights,
   const double loD = frequencyToBandIndex(lowerHz / scale);
   const double loClamped =
       loD > 0 ? loD : 0.0;  // Math.max(0, ...)（输出可为负）
-  const double hiD = frequencyToBandIndex(std::fmin(8000, upperHz) / scale);
+  const double hiD = frequencyToBandIndex(std::min(8000.0, upperHz) / scale);
   const double hiClamped = hiD < 999 ? hiD : 999.0;
   const int lo = static_cast<int>(loClamped);
   const int hi = static_cast<int>(hiClamped);
@@ -145,7 +148,8 @@ void addInterval(std::vector<double>& weights,
   add_edge(idx5, lo, lo - idx4, true);
   const double rightHz = scale * frequencyGridHz(hi) + ew;
   const double idx7 = frequencyToBandIndex(rightHz / scale);
-  const double idx8Raw = frequencyToBandIndex(std::fmin(8000, rightHz) / scale);
+  const double idx8Raw =
+      rightHz <= 8000 ? idx7 : frequencyToBandIndex(8000 / scale);
   const int idx8 = idx8Raw < 999 ? static_cast<int>(idx8Raw) : 999;
   add_edge(hi + 1, idx8 + 1, idx7 - hi, false);
 }

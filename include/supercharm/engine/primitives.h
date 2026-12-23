@@ -44,9 +44,11 @@ int toInt32(double x);  // `x | 0`
 
 double extraWidth(double formantWidth);   // clamp((fw-2)/3, 0, 1)
 double edgeWidthHz(double formantWidth);  // 195 + 1005 * extraWidth(fw)
-double frequencyGridHz(int i);            // 8 * (i + 0.5)
-double edgeWindow(int k);                 // cos(PI*k/50000)
-double frequencyToBandIndex(double f);    // roundHalfAway(f/8 - 0.5)
+constexpr double frequencyGridHz(int i) {
+  return 8 * (static_cast<double>(i) + 0.5);
+}
+double edgeWindow(int k);               // cos(PI*k/50000)
+double frequencyToBandIndex(double f);  // roundHalfAway(f/8 - 0.5)
 double mapInteger(double o0, double o1, double i0, double i1, double v);
 
 // ---------- §4.2 AddInterval ----------

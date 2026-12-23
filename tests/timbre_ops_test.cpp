@@ -20,6 +20,17 @@ constexpr double kTwoPi = 6.28318530717958647692;
 
 }  // namespace
 
+TEST(TimbreOpsTest, BandIndexPreservesHalfTiesAndAdjacentValues) {
+  namespace engine = supercharm::engine;
+  for (int i = -1; i <= 1001; ++i) {
+    const double edge = 8.0 * i;
+    for (double f :
+         {std::nextafter(edge, -9000.0), edge, std::nextafter(edge, 9000.0)}) {
+      EXPECT_EQ(engine::frequencyToBandIndex(f), std::round(f / 8 - 0.5));
+    }
+  }
+}
+
 TEST(TimbreOpsTest, BandEdgesMatchRoundedCosinesAtClippedBoundaries) {
   namespace engine = supercharm::engine;
   for (int width : {1, 2, 23, 24, 25, 127, 128, 129, 200}) {

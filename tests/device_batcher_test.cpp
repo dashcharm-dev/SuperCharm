@@ -282,6 +282,9 @@ TEST_F(DeviceBatcherTest, StopIsIdempotent) {
   supercharm::engine::DeviceBatcher batcher(4, 0);
   batcher.stop();
   batcher.stop();
+  const std::vector<double> rows(4, 1.0);
+  const std::vector<double> weights(4 * kModelCols, 1.0);
+  EXPECT_TRUE(batcher.evaluate(*model_, rows, weights).empty());
 }
 
 TEST_F(DeviceBatcherTest, PropagatesSamplingErrorsAndStaysUsable) {

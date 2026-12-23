@@ -51,6 +51,14 @@ std::vector<double> DeviceBatcher::evaluate(const TimbreModel& model,
 
 std::vector<double> DeviceBatcher::evaluate(
     const TimbreModel& model, const ins::RowDotBatch<double>& batch) {
+  // A full CPU batch cannot merge. Keep its freshly packed weights local.
+  if (batch.size() >= max_rows_ && model.place().is_cpu()) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (stop_) return {};
+    }
+    return model.sample_batch(batch);
+  }
   auto task = std::make_shared<Task>();
   task->model = &model;
   task->batch = &batch;

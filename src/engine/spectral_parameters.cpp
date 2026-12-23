@@ -154,12 +154,11 @@ int fillVocalBandWeights(std::vector<double>& weights,
         } else if (band > last_gain_index) {
           band = last_gain_index;
         }
-        const double i0 = std::floor(band);
-        const double i1 = std::fmin(last_gain_index, i0 + 1);
-        gain = gain_array[static_cast<size_t>(i0)] +
-               (gain_array[static_cast<size_t>(i1)] -
-                gain_array[static_cast<size_t>(i0)]) *
-                   (band - i0);
+        // The clamped band is nonnegative, so truncation gives floor.
+        const auto i0 = static_cast<size_t>(band);
+        const auto i1 = std::min(i0 + 1, gains.arr.size() - 1);
+        gain = gain_array[i0] + (gain_array[i1] - gain_array[i0]) *
+                                    (band - static_cast<double>(i0));
       } else {
         gain = 1;
       }
