@@ -240,13 +240,18 @@ std::optional<RenderOut> render(
   };
 
   for (PlanStageOut& stage : stages) {
-    const MorphCtl ctl = ctl_of(stage);
     if (stage.stageType == StageType::VoicedConsonant &&
         stage.key.has_value() && *stage.key == "麼") {
       applyDefaultSlotOverride(stage.startSlots);
       applyDefaultSlotOverride(stage.endSlots);
     }
 
+    // A request can render just the beginning of a longer score.
+    if (stage.uFirst >= static_cast<double>(total) ||
+        (!stage.hasVoicedLane && !stage.hasCfLane)) {
+      continue;
+    }
+    const MorphCtl ctl = ctl_of(stage);
     const double stage_start = stage.stageFirst;
     const double stage_end = stage.stageEndEx;
     const bool consonant_mode = isConsonantSymbol(stage.stageType, stage.key);
@@ -308,15 +313,21 @@ std::optional<RenderOut> render(
     double cf_cached_morph = 0.0;
     double cf_cached_tract = 0.0;
 
-    for (double t = stage.uFirst; t < stage.uEndEx; t++) {
+    const double end = std::min(stage.uEndEx, static_cast<double>(total));
+    for (double t = stage.uFirst; t < end; t++) {
       const size_t t_index =
           t > 0 ? static_cast<size_t>(t) : static_cast<size_t>(0);
+      const bool voiced_active =
+          stage.hasVoicedLane && t_index < owners.size() &&
+          owners[t_index] == stage.sidx && t_index < total;
+      const bool cf_active = stage.hasCfLane && t >= stage.cfLaneFirst &&
+                             t < stage.cfLaneEndEx && t_index < total;
+      if (!voiced_active && !cf_active) continue;
       const double morph =
           originalSpectralTransitionFraction(ctl, t, morph_start, morph_end);
       const bool use_left =
           stage.hasLeftSlots && stage.hasSplitSample && t < stage.splitSample;
-      if (stage.hasVoicedLane && t_index < owners.size() &&
-          owners[t_index] == stage.sidx && t_index < total) {
+      if (voiced_active) {
         const std::vector<std::optional<Slot3>>* start3 = &stage_start_slots;
         const std::vector<std::optional<Slot3>>* end3 = &stage_end_slots;
         const std::vector<std::optional<Slot3>>* left3 = &stage_left_slots;
@@ -391,8 +402,7 @@ std::optional<RenderOut> render(
         }
         if (voiced.size() >= kResponseBatchSize) flush_voiced_add();
       }
-      if (stage.hasCfLane && t >= stage.cfLaneFirst && t < stage.cfLaneEndEx &&
-          t_index < total) {
+      if (cf_active) {
         const auto& clear_start =
             use_left ? stage_left_slots : stage_start_slots;
         const auto& clear_end = use_left ? stage_left_slots : stage_end_slots;
