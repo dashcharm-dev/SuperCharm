@@ -80,8 +80,15 @@ void DeviceBatcher::run() {
         return;
       }
       if (window_ms_ > 0 && !stop_) {
-        cv_.wait_for(
-            lock, std::chrono::milliseconds(window_ms_), [&] { return stop_; });
+        // A full task cannot merge with another submission. Wake immediately
+        // even if it arrives while smaller tasks are waiting for peers.
+        cv_.wait_for(lock, std::chrono::milliseconds(window_ms_), [&] {
+          return stop_ ||
+                 std::any_of(
+                     queue_.begin(), queue_.end(), [&](const auto& task) {
+                       return task->batch->size() >= max_rows_;
+                     });
+        });
       }
       while (!queue_.empty()) {
         tasks.push_back(queue_.front());
@@ -143,7 +150,9 @@ void DeviceBatcher::run() {
         std::size_t offset = 0;
         for (std::size_t i = 0; i < chunk.size(); ++i) {
           const std::size_t row_count = row_counts[i];
-          if (!error) {
+          if (!error && chunk.size() == 1) {
+            chunk[i]->result = std::move(values);
+          } else if (!error) {
             chunk[i]->result.assign(
                 values.begin() + static_cast<std::ptrdiff_t>(offset),
                 values.begin() +

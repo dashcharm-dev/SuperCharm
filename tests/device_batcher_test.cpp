@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -85,6 +86,17 @@ class DeviceBatcherTest : public ::testing::Test {
   std::filesystem::path model_path_;
   std::optional<supercharm::engine::TimbreModel> model_;
 };
+
+TEST_F(DeviceBatcherTest, FullBatchSkipsLongMergeWindow) {
+  supercharm::engine::DeviceBatcher batcher(4, 5000);
+  const std::vector<double> rows{0, 1, 2, 3};
+  const std::vector<double> weights(rows.size() * kModelCols, 0.25);
+  const auto expected = model_->sample_at_rows(rows, weights);
+  const auto start = std::chrono::steady_clock::now();
+  const auto actual = batcher.evaluate(*model_, rows, weights);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  EXPECT_EQ(actual, expected);
+}
 
 TEST_F(DeviceBatcherTest, MatchesDirectSamplingAcrossChunks) {
   supercharm::engine::DeviceBatcher batcher(4, 1);
