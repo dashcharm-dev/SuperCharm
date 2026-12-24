@@ -998,7 +998,7 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
     supercharm::engine::TimbreResponseEvaluator evaluator =
         [batcher](const supercharm::engine::TimbreModel& model,
                   const ins::RowDotBatch<double>& batch) {
-          return batcher->evaluate(model, batch);
+          return batcher->submit(model, batch);
         };
     const int worker_count = (std::max)(1, state->options.workers_per_device);
     for (int worker_index = 0; worker_index < worker_count; ++worker_index) {

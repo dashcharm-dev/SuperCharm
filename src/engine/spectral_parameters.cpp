@@ -73,8 +73,13 @@ int fillVocalBandWeights(std::vector<double>& weights,
                          const Gains& gains,
                          double row_mult,
                          const double* low_harmonic_tail_fade,
-                         bool fixed_weights) {
-  std::fill(weights.begin(), weights.end(), 0.0);
+                         bool fixed_weights,
+                         int previous_end) {
+  const size_t clear_count =
+      previous_end < 0
+          ? weights.size()
+          : std::min(weights.size(), static_cast<size_t>(previous_end));
+  std::fill_n(weights.begin(), clear_count, 0.0);
   const double scale = fundamental_hz / ref_f0;
   const double eff_mult = row_mult > 1 ? row_mult : 1;
   int touched_lo = static_cast<int>(weights.size());
@@ -130,41 +135,59 @@ int fillVocalBandWeights(std::vector<double>& weights,
     const double gain_count =
         gain_array != nullptr ? static_cast<double>(gains.arr.size()) : 0.0;
     const double last_gain_index = gain_count > 0 ? gain_count - 1 : 0;
-    for (int b = touched_lo; b <= touched_hi; ++b) {
-      double& weight = weights[static_cast<size_t>(b)];
-      if (weight <= 0) {
-        continue;
+    // Positive scale makes both coordinates monotone. Check the last
+    // band once when the entire interval lies inside the filter and cutoff.
+    if (gain_array && scale > 0 &&
+        frequencyGridHz(touched_hi) * band_scale <= 8000 &&
+        scale * touched_hi < last_gain_index) {
+      for (int b = touched_lo; b <= touched_hi; ++b) {
+        double& weight = weights[static_cast<size_t>(b)];
+        if (weight <= 0) continue;
+        const double band = scale * b;
+        const auto i = static_cast<size_t>(band);
+        const double gain =
+            gain_array[i] + (gain_array[i + 1] - gain_array[i]) *
+                                (band - static_cast<double>(i));
+        const double filtered = weight * (1 + kFilterStrength * (gain - 1));
+        weight = filtered < 1e-8 ? 0 : filtered;
       }
-      const double center_hz = frequencyGridHz(b) * band_scale;
-      if (center_hz > 8000) {
-        weight = 0;
-        continue;
-      }
-      double gain;
-      if (!gains.isNull && gains.harmonic) {
-        gain = 1 + evalFilterCurve(
-                       gains.points,
-                       fundamental_hz > 0 ? center_hz / fundamental_hz : 0);
-      } else if (controls.filterFollowsFrequency) {
-        gain = 1;
-      } else if (gain_array != nullptr) {
-        double band = scale * static_cast<double>(b);
-        if (band < 0.0) {
-          band = 0.0;
-        } else if (band > last_gain_index) {
-          band = last_gain_index;
+    } else {
+      for (int b = touched_lo; b <= touched_hi; ++b) {
+        double& weight = weights[static_cast<size_t>(b)];
+        if (weight <= 0) {
+          continue;
         }
-        // The clamped band is nonnegative, so truncation gives floor.
-        const auto i0 = static_cast<size_t>(band);
-        const auto i1 = std::min(i0 + 1, gains.arr.size() - 1);
-        gain = gain_array[i0] + (gain_array[i1] - gain_array[i0]) *
-                                    (band - static_cast<double>(i0));
-      } else {
-        gain = 1;
+        const double center_hz = frequencyGridHz(b) * band_scale;
+        if (center_hz > 8000) {
+          weight = 0;
+          continue;
+        }
+        double gain;
+        if (!gains.isNull && gains.harmonic) {
+          gain = 1 + evalFilterCurve(
+                         gains.points,
+                         fundamental_hz > 0 ? center_hz / fundamental_hz : 0);
+        } else if (controls.filterFollowsFrequency) {
+          gain = 1;
+        } else if (gain_array != nullptr) {
+          double band = scale * static_cast<double>(b);
+          if (band < 0.0) {
+            band = 0.0;
+          } else if (band > last_gain_index) {
+            band = last_gain_index;
+          }
+          // The clamped band is nonnegative, so truncation gives floor.
+          const auto i0 = static_cast<size_t>(band);
+          const auto i1 = std::min(i0 + 1, gains.arr.size() - 1);
+          gain = gain_array[i0] + (gain_array[i1] - gain_array[i0]) *
+                                      (band - static_cast<double>(i0));
+        } else {
+          gain = 1;
+        }
+        gain = 1 + kFilterStrength * (gain - 1);
+        const double filtered = weight * gain;
+        weight = filtered < 1e-8 ? 0 : filtered;
       }
-      gain = 1 + kFilterStrength * (gain - 1);
-      const double filtered = weight * gain;
-      weight = filtered < 1e-8 ? 0 : filtered;
     }
   }
   const int retained = applyLowHarmonicRetention(weights,

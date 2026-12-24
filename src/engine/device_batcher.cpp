@@ -51,13 +51,18 @@ std::vector<double> DeviceBatcher::evaluate(const TimbreModel& model,
 
 std::vector<double> DeviceBatcher::evaluate(
     const TimbreModel& model, const ins::RowDotBatch<double>& batch) {
+  return submit(model, batch).get();
+}
+
+DeviceBatcher::Pending DeviceBatcher::submit(
+    const TimbreModel& model, const ins::RowDotBatch<double>& batch) {
   // A full CPU batch cannot merge. Keep its freshly packed weights local.
   if (batch.size() >= max_rows_ && model.place().is_cpu()) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (stop_) return {};
+      if (stop_) return Pending(std::vector<double>{});
     }
-    return model.sample_batch(batch);
+    return Pending(model.sample_batch(batch));
   }
   auto task = std::make_shared<Task>();
   task->model = &model;
@@ -65,16 +70,28 @@ std::vector<double> DeviceBatcher::evaluate(
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stop_) {
-      return {};
+      return Pending(std::vector<double>{});
     }
     queue_.push_back(task);
   }
   cv_.notify_one();
-  std::unique_lock<std::mutex> lock(task->mutex);
-  task->cv.wait(lock, [&] { return task->done; });
-  if (task->error) {
-    std::rethrow_exception(task->error);
-  }
+  return Pending(std::move(task));
+}
+
+void DeviceBatcher::Pending::wait() const {
+  std::unique_lock<std::mutex> lock(task_->mutex);
+  task_->cv.wait(lock, [&] { return task_->done; });
+}
+
+DeviceBatcher::Pending::~Pending() {
+  if (task_) wait();
+}
+
+std::vector<double> DeviceBatcher::Pending::get() {
+  if (!task_) return std::move(ready_);
+  wait();
+  auto task = std::move(task_);
+  if (task->error) std::rethrow_exception(task->error);
   return std::move(task->result);
 }
 

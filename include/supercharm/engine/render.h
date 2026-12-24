@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "supercharm/engine/buildplan.h"
+#include "supercharm/engine/device_batcher.h"
 #include "supercharm/engine/renderdeps.h"
 #include "supercharm/engine/spectral_parameters.h"
 #include "supercharm/engine/timbre_model.h"
@@ -36,7 +37,7 @@ struct RenderOut {
   std::vector<double> mix;
 };
 
-using TimbreResponseEvaluator = std::function<std::vector<double>(
+using TimbreResponseEvaluator = std::function<DeviceBatcher::Pending(
     const TimbreModel& model, const ins::RowDotBatch<double>& batch)>;
 
 std::optional<RenderOut> render(

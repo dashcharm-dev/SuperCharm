@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "insight/init.h"
@@ -276,6 +277,36 @@ TEST_F(DeviceBatcherTest, InterleavedDirectAndBatchedSampling) {
   for (int mismatch : mismatches) {
     EXPECT_EQ(mismatch, 0);
   }
+}
+
+TEST_F(DeviceBatcherTest, PendingBatchesSurviveStopAndCanBeReadInReverse) {
+  supercharm::engine::DeviceBatcher batcher(8, 5);
+  ins::RowDotBatch<double> a(model_->stored_bands());
+  ins::RowDotBatch<double> b(model_->stored_bands());
+  const double weight = 0.75;
+  a.append(1.25, 0, &weight, 1);
+  b.append(2.5, 0, &weight, 1);
+  b.repeat(3.5);
+  auto first = batcher.submit(*model_, a);
+  auto second = batcher.submit(*model_, b);
+  batcher.stop();
+  EXPECT_EQ(second.get(), model_->sample_batch(b));
+  EXPECT_EQ(first.get(), model_->sample_batch(a));
+  EXPECT_TRUE(batcher.submit(*model_, a).get().empty());
+}
+
+TEST_F(DeviceBatcherTest, PendingWaitsBeforeBorrowedBufferIsReused) {
+  supercharm::engine::DeviceBatcher batcher(8, 1);
+  ins::RowDotBatch<double> batch(model_->stored_bands());
+  const double weight = 0.75;
+  batch.append(0.5, 0, &weight, 1);
+  {
+    auto pending = batcher.submit(*model_, batch);
+    auto moved = std::move(pending);
+  }
+  batch.clear();
+  batch.append(3.5, 0, &weight, 1);
+  EXPECT_EQ(batcher.submit(*model_, batch).get(), model_->sample_batch(batch));
 }
 
 TEST_F(DeviceBatcherTest, StopIsIdempotent) {

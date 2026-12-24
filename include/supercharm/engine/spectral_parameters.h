@@ -31,6 +31,8 @@ int applyLowHarmonicRetention(std::vector<double>& weights,
                               double eff_mult,
                               const double* tail_fade);
 
+// For a reused zero-initialized buffer, pass the previous return value
+// so only the prefix that can contain nonzero weights needs clearing.
 int fillVocalBandWeights(std::vector<double>& weights,
                          const std::vector<std::optional<Slot3>>& start_slots,
                          const std::vector<std::optional<Slot3>>& end_slots,
@@ -42,7 +44,8 @@ int fillVocalBandWeights(std::vector<double>& weights,
                          const Gains& gains,
                          double row_mult,
                          const double* low_harmonic_tail_fade,
-                         bool fixed_weights = false);
+                         bool fixed_weights = false,
+                         int previous_end = -1);
 
 void fillClearBandWeights(std::vector<double>& weights,
                           const std::vector<std::optional<Slot3>>& start_slots,

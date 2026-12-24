@@ -8,6 +8,7 @@
 
 #include "insight/init.h"
 #include "supercharm/engine/primitives.h"
+#include "supercharm/engine/spectral_parameters.h"
 #include "supercharm/ops/timbre_ops.h"
 #include "tests/insight_test_runtime.h"
 
@@ -70,6 +71,49 @@ TEST(TimbreOpsTest, BandEdgesMatchRoundedCosinesAtClippedBoundaries) {
         }
       }
     }
+  }
+}
+
+TEST(TimbreOpsTest, VocalFilterReusesOnlyThePreviousActivePrefix) {
+  namespace engine = supercharm::engine;
+  engine::Gains gains;
+  gains.isNull = false;
+  gains.arr = {0.25, 0.95, 1.1, 0.8, 1.2};
+  auto padded = gains;
+  padded.arr.resize(1001, gains.arr.back());
+  std::vector<double> reused(1000);
+  int end = 0;
+  for (double high : {7000., 300., 5500., 0.}) {
+    const std::vector<std::optional<engine::Slot3>> slots{
+        engine::Slot3{0.75, 4., high}};
+    std::vector<double> expected(1000, 1.);
+    const int expected_end = engine::fillVocalBandWeights(expected,
+                                                          slots,
+                                                          slots,
+                                                          0.,
+                                                          1.,
+                                                          150.,
+                                                          200.,
+                                                          {},
+                                                          gains,
+                                                          1.,
+                                                          nullptr,
+                                                          true);
+    end = engine::fillVocalBandWeights(reused,
+                                       slots,
+                                       slots,
+                                       0.,
+                                       1.,
+                                       150.,
+                                       200.,
+                                       {},
+                                       padded,
+                                       1.,
+                                       nullptr,
+                                       true,
+                                       end);
+    EXPECT_EQ(end, expected_end);
+    EXPECT_EQ(reused, expected);
   }
 }
 

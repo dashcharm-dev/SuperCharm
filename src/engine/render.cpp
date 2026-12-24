@@ -199,12 +199,33 @@ std::optional<RenderOut> render(
   int voiced_end = 0;
   const auto evaluate_batch = [&](const TimbreModel& model,
                                   const ins::RowDotBatch<double>& batch) {
-    if (evaluator != nullptr) return (*evaluator)(model, batch);
+    if (evaluator != nullptr) return (*evaluator)(model, batch).get();
     return model.sample_batch(batch);
   };
 
+  // Keep one full device batch in flight while packing the next one.
+  // Declare the handle last so it waits before its borrowed buffer is freed.
+  ins::RowDotBatch<double> submitted(vocal_model.stored_bands());
+  std::vector<size_t> submitted_indices;
+  std::optional<DeviceBatcher::Pending> pending;
   const auto flush_voiced_add = [&]() {
+    if (pending) {
+      const auto values = pending->get();
+      for (size_t i = 0; i < values.size(); ++i) {
+        voiced_source[submitted_indices[i]] += values[i];
+      }
+      pending.reset();
+      submitted.clear();
+      submitted_indices.clear();
+    }
     if (pending_voiced_indices.empty()) {
+      return;
+    }
+    if (evaluator && !vocal_model.place().is_cpu() &&
+        voiced.size() >= kResponseBatchSize) {
+      std::swap(submitted, voiced);
+      submitted_indices.swap(pending_voiced_indices);
+      pending.emplace((*evaluator)(vocal_model, submitted));
       return;
     }
     const std::vector<double> values = evaluate_batch(vocal_model, voiced);
@@ -374,7 +395,8 @@ std::optional<RenderOut> render(
                                             gains,
                                             row_mult,
                                             &tail_fade,
-                                            true);
+                                            true,
+                                            voiced_end);
           if (trimmed_active) {
             voiced_cache_valid = false;
           } else {
@@ -475,7 +497,8 @@ std::optional<RenderOut> render(
                                         gains,
                                         1.0,
                                         nullptr,
-                                        true);
+                                        true,
+                                        voiced_end);
       pending_tail_indices.push_back(t_index);
       tail_batch.append(
           normalized_phase_row(phase_at(t_index), 1.0),
