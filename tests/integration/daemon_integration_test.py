@@ -117,8 +117,12 @@ def http_json(method: str, url: str, token: str, cert: Path | None, body: bytes 
         url, data=body if body else None, headers=headers, method=method
     )
     context = ssl.create_default_context(cafile=str(cert)) if cert is not None else None
+    # Keep local requests and their bearer token off system proxies.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
     try:
-        with urllib.request.urlopen(request, context=context, timeout=5) as response:
+        with opener.open(request, timeout=5) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()

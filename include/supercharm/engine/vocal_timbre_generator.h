@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "insight/core/array.h"
 #include "insight/core/place.h"
 #include "supercharm/engine/timbre_curves.h"
 
@@ -17,6 +18,10 @@ constexpr double kVocalTimbreSampleRate = 16000.0;
 // timbre curves (FUN_0041eb30 -> FUN_0041f030 -> FUN_0041f790). The returned
 // vector is row-major: row * kVocalTimbreBands + band. No disk cache is used.
 std::vector<double> generate_vocal_timbre_matrix(const TimbreCurves& curves);
+
+// Returns only the populated prefix of each row. Higher bands are zero.
+ins::Array generate_vocal_timbre_array(const TimbreCurves& curves,
+                                       const ins::Place& place);
 
 struct VocalTimbreBandColumn {
   int band = 0;

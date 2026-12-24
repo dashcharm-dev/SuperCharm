@@ -2,12 +2,11 @@
 
 #include <cmath>
 #include <cstddef>
-#include <cstring>
 #include <stdexcept>
 #include <utility>
 
 #include "insight/insight.h"
-#include "insight/ops/indexing.h"
+#include "insight/ops/periodic_row_dot.h"
 #include "supercharm/engine/fricative_timbre_generator.h"
 #include "supercharm/engine/timbre_curves.h"
 #include "supercharm/engine/vocal_timbre_generator.h"
@@ -44,24 +43,17 @@ TimbreModel TimbreModel::from_dense_matrix(std::vector<double> matrix,
   model.info_.cols = cols;
   model.info_.ref_f0 = ref_f0;
   const ins::Shape shape({rows, cols});
-  if (place.is_cpu()) {
-    model.dense_matrix_ = ins::Array(shape, ins::DType::F64, place);
-    std::memcpy(model.dense_matrix_.data<double>(),
-                matrix.data(),
-                matrix.size() * sizeof(double));
-  } else {
-    model.dense_matrix_ = ins::to_array(matrix, shape, ins::DType::F64, place);
-  }
+  model.dense_matrix_ = ins::to_array(matrix, shape, ins::DType::F64, place);
   return model;
 }
 
 TimbreModel TimbreModel::from_timbre_curves(const TimbreCurves& curves,
                                             const ins::Place& place) {
-  return from_dense_matrix(generate_vocal_timbre_matrix(curves),
-                           kVocalTimbreRows,
-                           kVocalTimbreBands,
-                           kVocalTimbreReferenceF0,
-                           place);
+  TimbreModel model;
+  model.place_ = place;
+  model.info_ = {kVocalTimbreRows, kVocalTimbreBands, kVocalTimbreReferenceF0};
+  model.dense_matrix_ = generate_vocal_timbre_array(curves, place);
+  return model;
 }
 
 TimbreModel TimbreModel::from_fricative_source(const std::string& source_path,
@@ -77,13 +69,14 @@ TimbreModel TimbreModel::from_fricative_source(const std::string& source_path,
 double TimbreModel::sample_normalized_row(double row_f,
                                           const double* band_weights) const {
   const int64_t rows = info_.rows;
-  const int64_t cols = info_.cols;
+  const int64_t cols = static_cast<int64_t>(stored_bands());
   const double rows_d = static_cast<double>(rows);
   if (place_.is_cpu()) {
-    if (std::isnan(row_f) || cols <= 0) return 0.0;
+    if (!std::isfinite(row_f) || cols <= 0) return 0.0;
     if (row_f < 0.0 || row_f >= rows_d) {
       row_f = std::fmod(row_f, rows_d);
       if (row_f < 0.0) row_f += rows_d;
+      if (row_f >= rows_d) row_f = 0;
     }
     const int64_t lo = static_cast<int64_t>(std::floor(row_f));
     const int64_t hi = lo + 1 == rows ? 0 : lo + 1;
@@ -98,10 +91,9 @@ double TimbreModel::sample_normalized_row(double row_f,
     }
     return sum;
   }
-  const std::vector<double> weights(band_weights,
-                                    band_weights + static_cast<size_t>(cols));
-  const std::vector<double> values = sample_normalized_rows({row_f}, weights);
-  return values[0];
+  ins::RowDotBatch<double> batch(stored_bands());
+  batch.append(row_f, 0, band_weights, stored_bands());
+  return sample_batch(batch)[0];
 }
 
 double TimbreModel::sample_at_phase(double phase,
@@ -141,69 +133,23 @@ std::vector<double> TimbreModel::sample_normalized_rows(
   if (n == 0) {
     return {};
   }
-  if (place_.is_cpu()) {
-    const int64_t rows = info_.rows;
-    const double rows_d = static_cast<double>(rows);
-    const double* matrix = dense_matrix_.data<double>();
-    std::vector<double> result(n, 0.0);
-#pragma omp parallel for schedule(static)
-    for (int64_t i = 0; i < static_cast<int64_t>(n); ++i) {
-      double row_f = row_positions[static_cast<size_t>(i)];
-      if (std::isnan(row_f)) {
-        result[static_cast<size_t>(i)] = 0.0;
-        continue;
-      }
-      if (row_f < 0.0 || row_f >= rows_d) {
-        row_f = std::fmod(row_f, rows_d);
-        if (row_f < 0.0) row_f += rows_d;
-      }
-      const int64_t lo = static_cast<int64_t>(std::floor(row_f));
-      const int64_t hi = lo + 1 == rows ? 0 : lo + 1;
-      const double frac = row_f - static_cast<double>(lo);
-      const double* row_lo = matrix + static_cast<size_t>(lo) * cols;
-      const double* row_hi = matrix + static_cast<size_t>(hi) * cols;
-      const double* weights_i =
-          band_weights.data() + static_cast<size_t>(i) * cols;
-      double sum = 0.0;
-      for (size_t j = 0; j < cols; ++j) {
-        sum += (row_lo[j] + (row_hi[j] - row_lo[j]) * frac) * weights_i[j];
-      }
-      result[static_cast<size_t>(i)] = sum;
+  const size_t width = stored_bands();
+  if (width != cols) {
+    ins::RowDotBatch<double> batch(width);
+    batch.reserve(n, n * width);
+    for (size_t i = 0; i < n; ++i) {
+      batch.append(row_positions[i], 0, band_weights.data() + i * cols, width);
     }
-    return result;
+    return sample_batch(batch);
   }
-  const int64_t ni = static_cast<int64_t>(n);
-  const int64_t cols64 = static_cast<int64_t>(cols);
-  const int64_t rows = info_.rows;
-  const double rows_d = static_cast<double>(rows);
-  std::vector<int64_t> lo_index(n, 0);
-  std::vector<int64_t> hi_index(n, 0);
-  std::vector<double> fractions(n, 0.0);
-  for (size_t i = 0; i < n; ++i) {
-    double row_f = row_positions[i];
-    if (std::isnan(row_f)) row_f = 0.0;
-    if (row_f < 0.0 || row_f >= rows_d) {
-      row_f = std::fmod(row_f, rows_d);
-      if (row_f < 0.0) row_f += rows_d;
-    }
-    const int64_t lo = static_cast<int64_t>(std::floor(row_f));
-    lo_index[i] = lo;
-    hi_index[i] = lo + 1 == rows ? 0 : lo + 1;
-    fractions[i] = row_f - static_cast<double>(lo);
-  }
-  const ins::Array lo_arr =
-      ins::to_array(lo_index, ins::Shape({ni}), ins::DType::I64, place_);
-  const ins::Array hi_arr =
-      ins::to_array(hi_index, ins::Shape({ni}), ins::DType::I64, place_);
-  const ins::Array frac_arr =
-      ins::to_array(fractions, ins::Shape({ni}), ins::DType::F64, place_);
-  const ins::Array weights = ins::to_array(
-      band_weights, ins::Shape({ni, cols64}), ins::DType::F64, place_);
-  const ins::Array result =
-      ins::row_lerp_dot(dense_matrix_, lo_arr, hi_arr, frac_arr, weights)
-          .to(ins::CPUPlace());
-  const double* data = result.data<double>();
-  return std::vector<double>(data, data + n);
+  thread_local ins::PeriodicRowDot<double> sample;
+  return sample(dense_matrix_, row_positions, band_weights);
+}
+
+std::vector<double> TimbreModel::sample_batch(
+    const ins::RowDotBatch<double>& batch) const {
+  thread_local ins::PeriodicRowDot<double> sample;
+  return sample(dense_matrix_, batch);
 }
 
 std::vector<double> TimbreModel::sample_at_phases(
@@ -227,15 +173,7 @@ std::vector<double> TimbreModel::sample_at_phases(
 std::vector<double> TimbreModel::sample_at_rows(
     const std::vector<double>& row_positions,
     const std::vector<double>& band_weights) const {
-  std::vector<double> normalized(row_positions.size());
-  for (size_t i = 0; i < row_positions.size(); ++i) {
-    double row_f = std::fmod(row_positions[i], static_cast<double>(info_.rows));
-    if (row_f < 0.0) {
-      row_f += static_cast<double>(info_.rows);
-    }
-    normalized[i] = row_f;
-  }
-  return sample_normalized_rows(normalized, band_weights);
+  return sample_normalized_rows(row_positions, band_weights);
 }
 
 }  // namespace supercharm::engine

@@ -22,6 +22,8 @@ from typing import Any
 from dsc_interpreter import SAMPLE_RATE, ProjectPlan, interpret_project
 
 TOKEN = "project-regression-secret"
+# All requests target the test daemon on loopback.
+LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def free_port() -> int:
@@ -127,7 +129,7 @@ def http_post_wav(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with LOCAL_HTTP.open(request, timeout=timeout) as response:
             return response.read()
     except urllib.error.HTTPError as error:
         body = error.read().decode(errors="replace")

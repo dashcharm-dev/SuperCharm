@@ -276,15 +276,19 @@ void accumulate_harmonic_bands(const double* wave,
         const double* sin_row = sin_table + base;
         double real = 0.0;
         double imag = 0.0;
-        int idx = wrap_row(row_start, rows);
-        for (int k = 0; k < n; ++k) {
-          const double sample_val = hann[k] * wave[static_cast<size_t>(idx)];
-          real += sample_val * cos_row[k];
-          imag += sample_val * sin_row[k];
-          ++idx;
-          if (idx == rows) {
-            idx = 0;
+        // Split circular windows into linear spans. Each dot keeps the
+        // original summation order and the inner loops need no wrap test.
+        const int start = wrap_row(row_start, rows);
+        int offset = start;
+        for (int k = 0; k < n;) {
+          const int length = std::min(n - k, rows - offset);
+          for (int j = 0; j < length; ++j) {
+            const double sample = hann[k + j] * wave[offset + j];
+            real += sample * cos_row[k + j];
+            imag += sample * sin_row[k + j];
           }
+          k += length;
+          offset = 0;
         }
         const double mag = std::sqrt(real * real + imag * imag);
         double phase = 0.0;
@@ -300,15 +304,16 @@ void accumulate_harmonic_bands(const double* wave,
         }
         const double cos_phase = std::cos(phase);
         const double sin_phase = std::sin(phase);
-        idx = wrap_row(row_start, rows);
-        for (int k = 0; k < n; ++k) {
-          const double cos_angle =
-              cos_phase * cos_row[k] + sin_phase * sin_row[k];
-          band_column[idx] += cos_angle * amp_factor;
-          ++idx;
-          if (idx == rows) {
-            idx = 0;
+        offset = start;
+        for (int k = 0; k < n;) {
+          const int length = std::min(n - k, rows - offset);
+          for (int j = 0; j < length; ++j) {
+            const double angle =
+                cos_phase * cos_row[k + j] + sin_phase * sin_row[k + j];
+            band_column[offset + j] += angle * amp_factor;
           }
+          k += length;
+          offset = 0;
         }
       }
     }

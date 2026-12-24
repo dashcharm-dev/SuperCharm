@@ -24,25 +24,28 @@ struct Gains {
   std::vector<FilterCurvePoint> points;
 };
 
-void applyLowHarmonicRetention(std::vector<double>& weights,
-                               double ref_f0,
-                               const VocalControls& controls,
-                               double scale,
-                               double eff_mult,
-                               const double* tail_fade);
+int applyLowHarmonicRetention(std::vector<double>& weights,
+                              double ref_f0,
+                              const VocalControls& controls,
+                              double scale,
+                              double eff_mult,
+                              const double* tail_fade);
 
-void fillVocalBandWeights(std::vector<double>& weights,
-                          const std::vector<std::optional<Slot3>>& start_slots,
-                          const std::vector<std::optional<Slot3>>& end_slots,
-                          double morph,
-                          double tract_scale,
-                          double fundamental_hz,
-                          double ref_f0,
-                          const VocalControls& controls,
-                          const Gains& gains,
-                          double row_mult,
-                          const double* low_harmonic_tail_fade,
-                          bool fixed_weights = false);
+// For a reused zero-initialized buffer, pass the previous return value
+// so only the prefix that can contain nonzero weights needs clearing.
+int fillVocalBandWeights(std::vector<double>& weights,
+                         const std::vector<std::optional<Slot3>>& start_slots,
+                         const std::vector<std::optional<Slot3>>& end_slots,
+                         double morph,
+                         double tract_scale,
+                         double fundamental_hz,
+                         double ref_f0,
+                         const VocalControls& controls,
+                         const Gains& gains,
+                         double row_mult,
+                         const double* low_harmonic_tail_fade,
+                         bool fixed_weights = false,
+                         int previous_end = -1);
 
 void fillClearBandWeights(std::vector<double>& weights,
                           const std::vector<std::optional<Slot3>>& start_slots,

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -907,12 +908,14 @@ struct DaemonDevice {
   std::unique_ptr<supercharm::engine::DeviceBatcher> batcher;
   std::atomic<int64_t> load{0};
   std::mutex vocal_models_mutex;
-  std::map<uint64_t, std::shared_ptr<const supercharm::engine::TimbreModel>>
-      vocal_models;
+  using VocalModel = std::shared_ptr<const supercharm::engine::TimbreModel>;
+  std::map<uint64_t, VocalModel> vocal_models;
+  std::map<uint64_t, std::shared_future<VocalModel>> generating;
   std::deque<uint64_t> vocal_model_lru;
 };
 
-constexpr std::size_t kMaxCachedVocalModels = 2;
+// Four compact 504-band models occupy about as much as two padded models.
+constexpr std::size_t kMaxCachedVocalModels = 4;
 
 struct DaemonState {
   CliOptions options;
@@ -994,9 +997,8 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
     auto* batcher = device->batcher.get();
     supercharm::engine::TimbreResponseEvaluator evaluator =
         [batcher](const supercharm::engine::TimbreModel& model,
-                  std::vector<double> rows,
-                  std::vector<double> weights) {
-          return batcher->evaluate(model, std::move(rows), std::move(weights));
+                  const ins::RowDotBatch<double>& batch) {
+          return batcher->submit(model, batch);
         };
     const int worker_count = (std::max)(1, state->options.workers_per_device);
     for (int worker_index = 0; worker_index < worker_count; ++worker_index) {
@@ -1034,36 +1036,49 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
                 }
                 device->vocal_model_lru.push_back(cached_key);
               };
+              std::shared_future<DaemonDevice::VocalModel> pending;
+              std::optional<std::promise<DaemonDevice::VocalModel>> producer;
               {
-                std::lock_guard<std::mutex> cache_lock(
-                    device->vocal_models_mutex);
-                auto it = device->vocal_models.find(key);
-                if (it != device->vocal_models.end()) {
-                  vocal_model = it->second;
+                std::lock_guard<std::mutex> lock(device->vocal_models_mutex);
+                const auto cached = device->vocal_models.find(key);
+                const auto active = device->generating.find(key);
+                if (cached != device->vocal_models.end()) {
+                  vocal_model = cached->second;
                   mark_recent(key);
+                } else if (active != device->generating.end()) {
+                  pending = active->second;
+                } else {
+                  producer.emplace();
+                  device->generating.emplace(key,
+                                             producer->get_future().share());
                 }
               }
-              if (!vocal_model) {
-                auto generated =
-                    std::make_shared<supercharm::engine::TimbreModel>(
-                        supercharm::engine::TimbreModel::from_timbre_curves(
-                            *job->request.vocal_timbre, device->place));
-                std::lock_guard<std::mutex> cache_lock(
-                    device->vocal_models_mutex);
-                auto it = device->vocal_models.find(key);
-                if (it != device->vocal_models.end()) {
-                  vocal_model = it->second;
-                  mark_recent(key);
-                } else {
+              // Never wait or generate under the cache lock. Different timbres
+              // may build concurrently, identical requests share one result.
+              if (pending.valid()) {
+                vocal_model = pending.get();
+              } else if (producer) {
+                try {
+                  vocal_model =
+                      std::make_shared<supercharm::engine::TimbreModel>(
+                          supercharm::engine::TimbreModel::from_timbre_curves(
+                              *job->request.vocal_timbre, device->place));
+                  std::lock_guard<std::mutex> lock(device->vocal_models_mutex);
                   while (device->vocal_models.size() >= kMaxCachedVocalModels) {
                     const uint64_t evicted = device->vocal_model_lru.front();
                     device->vocal_model_lru.pop_front();
                     device->vocal_models.erase(evicted);
                   }
-                  device->vocal_models.emplace(key, generated);
                   device->vocal_model_lru.push_back(key);
-                  vocal_model = std::move(generated);
+                  device->vocal_models.emplace(key, vocal_model);
+                  device->generating.erase(key);
+                } catch (...) {
+                  std::lock_guard<std::mutex> lock(device->vocal_models_mutex);
+                  device->generating.erase(key);
+                  producer->set_exception(std::current_exception());
+                  throw;
                 }
+                producer->set_value(vocal_model);
               }
             }
             result = supercharm::engine::synthesize(

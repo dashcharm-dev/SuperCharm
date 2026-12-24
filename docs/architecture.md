@@ -42,12 +42,16 @@ normalization, lane mixing, WAV output
 
 ### Timbre response computed on demand
 
-The `main` branch does not store precomputed 512 MB / 94 MB acceleration
-matrices on disk. For a vocal timbre, the standard request carries the six
-timbre curves (`"timbre"`); during synthesis those curves are resolved to
-51 harmonic entries and the exact original 64000 x 1000 vocal acceleration
-matrix is generated in memory for that synthesis, used for the request, and
-discarded. The backend never reads `.dsc` project files.
+The standard request carries six vocal timbre curves. They define a logical
+64000 x 1000 response matrix. The harmonic bins populate only the first 504
+columns. The engine derives this width from the bin ranges and materializes
+only that prefix on the chosen device. The remaining columns contribute zero.
+Each F64 model therefore uses 258,048,000 bytes for its matrix.
+
+The daemon shares concurrent builds of the same timbre on a device and keeps
+up to four completed models per device in least-recently-used order. CPU
+spectrum tables are initialized once per harmonic and shared across models.
+These caches are in memory. The backend never reads `.dsc` project files.
 
 For the clear-fricative response, the backend reads the voicebank's
 `unfiltered-clear-fricative.bin` source asset and generates the 11772 x 1000
@@ -67,7 +71,7 @@ The implementation is split into two layers:
 - **Operator layer** (`include/supercharm/ops/`, `src/ops/`) owns the math:
   - vectorized array math (shape normalization, centering, cumulative phase,
     Hann window, per-bin sin/cos tables, envelope normalization,
-    transpose/padding, dense response sampling) is expressed with Insight7
+    tiled transpose, periodic row sampling) is expressed with Insight7
     operations;
   - sequential or memory-heavy fused kernels (seeded rejection sampling,
     circular sentinel fill, natural cubic spline evaluation, windowed block
@@ -86,8 +90,10 @@ estimated sample/stage workload. Each device runs `--workers-per-device`
 worker threads (default 2) and merges timbre-response model evaluations from
 concurrent requests on that device/model through a cross-request micro-batcher
 (`--micro-batch-window-ms`, default 1 ms, up to 2048 rows per batch); devices
-run in parallel. Inside a synthesis job the engine already batches
-timbre-response evaluation (512 events per call). Whole-request dispatch
+run in parallel. Each synthesis job packs up to 2048 events per lane.
+A row records its sample position and an interval of weights. Consecutive
+cache hits reuse the same interval. Insight7 interpolates and reduces the
+rows in one kernel, reusing the device workspace on the batch worker. Whole-request dispatch
 preserves run boundaries used by normalization, so the scheduler does not
 split arbitrary samples across jobs.
 

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "insight/init.h"
@@ -85,6 +87,17 @@ class DeviceBatcherTest : public ::testing::Test {
   std::filesystem::path model_path_;
   std::optional<supercharm::engine::TimbreModel> model_;
 };
+
+TEST_F(DeviceBatcherTest, FullBatchSkipsLongMergeWindow) {
+  supercharm::engine::DeviceBatcher batcher(4, 5000);
+  const std::vector<double> rows{0, 1, 2, 3};
+  const std::vector<double> weights(rows.size() * kModelCols, 0.25);
+  const auto expected = model_->sample_at_rows(rows, weights);
+  const auto start = std::chrono::steady_clock::now();
+  const auto actual = batcher.evaluate(*model_, rows, weights);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  EXPECT_EQ(actual, expected);
+}
 
 TEST_F(DeviceBatcherTest, MatchesDirectSamplingAcrossChunks) {
   supercharm::engine::DeviceBatcher batcher(4, 1);
@@ -266,10 +279,43 @@ TEST_F(DeviceBatcherTest, InterleavedDirectAndBatchedSampling) {
   }
 }
 
+TEST_F(DeviceBatcherTest, PendingBatchesSurviveStopAndCanBeReadInReverse) {
+  supercharm::engine::DeviceBatcher batcher(8, 5);
+  ins::RowDotBatch<double> a(model_->stored_bands());
+  ins::RowDotBatch<double> b(model_->stored_bands());
+  const double weight = 0.75;
+  a.append(1.25, 0, &weight, 1);
+  b.append(2.5, 0, &weight, 1);
+  b.repeat(3.5);
+  auto first = batcher.submit(*model_, a);
+  auto second = batcher.submit(*model_, b);
+  batcher.stop();
+  EXPECT_EQ(second.get(), model_->sample_batch(b));
+  EXPECT_EQ(first.get(), model_->sample_batch(a));
+  EXPECT_TRUE(batcher.submit(*model_, a).get().empty());
+}
+
+TEST_F(DeviceBatcherTest, PendingWaitsBeforeBorrowedBufferIsReused) {
+  supercharm::engine::DeviceBatcher batcher(8, 1);
+  ins::RowDotBatch<double> batch(model_->stored_bands());
+  const double weight = 0.75;
+  batch.append(0.5, 0, &weight, 1);
+  {
+    auto pending = batcher.submit(*model_, batch);
+    auto moved = std::move(pending);
+  }
+  batch.clear();
+  batch.append(3.5, 0, &weight, 1);
+  EXPECT_EQ(batcher.submit(*model_, batch).get(), model_->sample_batch(batch));
+}
+
 TEST_F(DeviceBatcherTest, StopIsIdempotent) {
   supercharm::engine::DeviceBatcher batcher(4, 0);
   batcher.stop();
   batcher.stop();
+  const std::vector<double> rows(4, 1.0);
+  const std::vector<double> weights(4 * kModelCols, 1.0);
+  EXPECT_TRUE(batcher.evaluate(*model_, rows, weights).empty());
 }
 
 TEST_F(DeviceBatcherTest, PropagatesSamplingErrorsAndStaysUsable) {

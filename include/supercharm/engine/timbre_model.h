@@ -6,6 +6,7 @@
 
 #include "insight/core/array.h"
 #include "insight/core/place.h"
+#include "insight/ops/periodic_row_dot.h"
 
 namespace supercharm::engine {
 
@@ -31,6 +32,10 @@ class TimbreModel {
       const ins::Place& place = ins::CPUPlace());
 
   const TimbreModelInfo& info() const { return info_; }
+  // Columns after this prefix are implicitly zero in the logical matrix.
+  size_t stored_bands() const {
+    return static_cast<size_t>(dense_matrix_.shape().dim(1));
+  }
   const ins::Place& place() const { return place_; }
 
   double sample_at_phase(double phase,
@@ -46,6 +51,8 @@ class TimbreModel {
   std::vector<double> sample_at_rows(
       const std::vector<double>& row_positions,
       const std::vector<double>& band_weights) const;
+
+  std::vector<double> sample_batch(const ins::RowDotBatch<double>& batch) const;
 
  private:
   static TimbreModel from_dense_matrix(std::vector<double> matrix,

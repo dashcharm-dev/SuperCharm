@@ -1,11 +1,14 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
 
 #include "insight/init.h"
+#include "supercharm/engine/primitives.h"
+#include "supercharm/engine/spectral_parameters.h"
 #include "supercharm/ops/timbre_ops.h"
 #include "tests/insight_test_runtime.h"
 
@@ -17,6 +20,102 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kTwoPi = 6.28318530717958647692;
 
 }  // namespace
+
+TEST(TimbreOpsTest, BandIndexPreservesHalfTiesAndAdjacentValues) {
+  namespace engine = supercharm::engine;
+  for (int i = -1; i <= 1001; ++i) {
+    const double edge = 8.0 * i;
+    for (double f :
+         {std::nextafter(edge, -9000.0), edge, std::nextafter(edge, 9000.0)}) {
+      EXPECT_EQ(engine::frequencyToBandIndex(f), std::round(f / 8 - 0.5));
+    }
+  }
+}
+
+TEST(TimbreOpsTest, BandEdgesMatchRoundedCosinesAtClippedBoundaries) {
+  namespace engine = supercharm::engine;
+  for (int width : {1, 2, 23, 24, 25, 127, 128, 129, 200}) {
+    const double scale = engine::edgeWidthHz(2) / (8 * width);
+    for (int lo : {0, 12, 240}) {
+      const int hi = lo + 3;
+      const double low = scale * engine::frequencyGridHz(lo);
+      const double high = scale * engine::frequencyGridHz(hi);
+      if (high > 8000) continue;
+      for (int length : {0, 8, 241, 1000}) {
+        SCOPED_TRACE(::testing::Message()
+                     << width << " " << lo << " " << length);
+        std::vector<double> weights(static_cast<size_t>(length), 0.25);
+        auto expected = weights;
+        int first = length;
+        int last = -1;
+        engine::addInterval(
+            weights, 0.75, low, high, scale, 2, true, &first, &last);
+        const int begin = (std::max)(0, lo - width);
+        const int end = (std::min)(length - 1, hi + width);
+        EXPECT_EQ(first, begin <= end ? begin : length);
+        EXPECT_EQ(last, begin <= end ? end : -1);
+        for (int j = begin; j <= end; ++j) {
+          double factor = 1;
+          if (j < lo || j > hi) {
+            const double k =
+                j < lo ? engine::mapInteger(49999, 0, lo - width - 1, lo, j)
+                       : engine::mapInteger(0, 49999, hi, hi + width + 1, j);
+            factor = (engine::edgeWindow(static_cast<int>(k)) + 1) * 0.5;
+          }
+          expected[static_cast<size_t>(j)] += 0.75 * factor;
+        }
+        // The multiply and add may be contracted in only one translation unit.
+        ASSERT_EQ(weights.size(), expected.size());
+        for (size_t j = 0; j < weights.size(); ++j) {
+          EXPECT_DOUBLE_EQ(weights[j], expected[j]) << "band " << j;
+        }
+      }
+    }
+  }
+}
+
+TEST(TimbreOpsTest, VocalFilterReusesOnlyThePreviousActivePrefix) {
+  namespace engine = supercharm::engine;
+  engine::Gains gains;
+  gains.isNull = false;
+  gains.arr = {0.25, 0.95, 1.1, 0.8, 1.2};
+  auto padded = gains;
+  padded.arr.resize(1001, gains.arr.back());
+  std::vector<double> reused(1000);
+  int end = 0;
+  for (double high : {7000., 300., 5500., 0.}) {
+    const std::vector<std::optional<engine::Slot3>> slots{
+        engine::Slot3{0.75, 4., high}};
+    std::vector<double> expected(1000, 1.);
+    const int expected_end = engine::fillVocalBandWeights(expected,
+                                                          slots,
+                                                          slots,
+                                                          0.,
+                                                          1.,
+                                                          150.,
+                                                          200.,
+                                                          {},
+                                                          gains,
+                                                          1.,
+                                                          nullptr,
+                                                          true);
+    end = engine::fillVocalBandWeights(reused,
+                                       slots,
+                                       slots,
+                                       0.,
+                                       1.,
+                                       150.,
+                                       200.,
+                                       {},
+                                       padded,
+                                       1.,
+                                       nullptr,
+                                       true,
+                                       end);
+    EXPECT_EQ(end, expected_end);
+    EXPECT_EQ(reused, expected);
+  }
+}
 
 TEST(TimbreOpsTest, SentinelFillHandlesInteriorAndWrap) {
   std::vector<double> interior = {1.0, -1.0, -1.0, 4.0};

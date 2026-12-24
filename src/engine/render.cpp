@@ -185,49 +185,54 @@ std::optional<RenderOut> render(
     return row;
   };
 
-  std::vector<double> pending_voiced_rows;
-  std::vector<double> pending_voiced_weights;
+  ins::RowDotBatch<double> voiced(vocal_model.stored_bands());
+  ins::RowDotBatch<double> cf(cf_weights.size());
+  ins::RowDotBatch<double> tail_batch(vocal_model.stored_bands());
   std::vector<size_t> pending_voiced_indices;
-  pending_voiced_rows.reserve(kResponseBatchSize);
-  pending_voiced_weights.reserve(kResponseBatchSize * voiced_weights.size());
-  pending_voiced_indices.reserve(kResponseBatchSize);
-
-  std::vector<double> pending_cf_rows;
-  std::vector<double> pending_cf_weights;
   std::vector<size_t> pending_cf_indices;
-  pending_cf_rows.reserve(kResponseBatchSize);
-  pending_cf_weights.reserve(kResponseBatchSize * cf_weights.size());
-  pending_cf_indices.reserve(kResponseBatchSize);
-
-  std::vector<double> pending_tail_rows;
-  std::vector<double> pending_tail_weights;
   std::vector<size_t> pending_tail_indices;
+  pending_voiced_indices.reserve(kResponseBatchSize);
+  pending_cf_indices.reserve(kResponseBatchSize);
+  pending_tail_indices.reserve(kResponseBatchSize);
   int cf_active_lo = static_cast<int>(cf_weights.size());
   int cf_active_hi = -1;
-  pending_tail_rows.reserve(kResponseBatchSize);
-  pending_tail_weights.reserve(kResponseBatchSize * voiced_weights.size());
-  pending_tail_indices.reserve(kResponseBatchSize);
-
+  int voiced_end = 0;
   const auto evaluate_batch = [&](const TimbreModel& model,
-                                  std::vector<double>& rows,
-                                  std::vector<double>& weights) {
-    if (evaluator != nullptr) {
-      return (*evaluator)(model, std::move(rows), std::move(weights));
-    }
-    return model.sample_at_rows(rows, weights);
+                                  const ins::RowDotBatch<double>& batch) {
+    if (evaluator != nullptr) return (*evaluator)(model, batch).get();
+    return model.sample_batch(batch);
   };
 
+  // Keep one full device batch in flight while packing the next one.
+  // Declare the handle last so it waits before its borrowed buffer is freed.
+  ins::RowDotBatch<double> submitted(vocal_model.stored_bands());
+  std::vector<size_t> submitted_indices;
+  std::optional<DeviceBatcher::Pending> pending;
   const auto flush_voiced_add = [&]() {
+    if (pending) {
+      const auto values = pending->get();
+      for (size_t i = 0; i < values.size(); ++i) {
+        voiced_source[submitted_indices[i]] += values[i];
+      }
+      pending.reset();
+      submitted.clear();
+      submitted_indices.clear();
+    }
     if (pending_voiced_indices.empty()) {
       return;
     }
-    const std::vector<double> values = evaluate_batch(
-        vocal_model, pending_voiced_rows, pending_voiced_weights);
+    if (evaluator && !vocal_model.place().is_cpu() &&
+        voiced.size() >= kResponseBatchSize) {
+      std::swap(submitted, voiced);
+      submitted_indices.swap(pending_voiced_indices);
+      pending.emplace((*evaluator)(vocal_model, submitted));
+      return;
+    }
+    const std::vector<double> values = evaluate_batch(vocal_model, voiced);
     for (size_t i = 0; i < values.size(); i++) {
       voiced_source[pending_voiced_indices[i]] += values[i];
     }
-    pending_voiced_rows.clear();
-    pending_voiced_weights.clear();
+    voiced.clear();
     pending_voiced_indices.clear();
   };
 
@@ -235,13 +240,11 @@ std::optional<RenderOut> render(
     if (pending_cf_indices.empty()) {
       return;
     }
-    const std::vector<double> values =
-        evaluate_batch(fricative_model, pending_cf_rows, pending_cf_weights);
+    const std::vector<double> values = evaluate_batch(fricative_model, cf);
     for (size_t i = 0; i < values.size(); i++) {
       cf_source[pending_cf_indices[i]] += values[i];
     }
-    pending_cf_rows.clear();
-    pending_cf_weights.clear();
+    cf.clear();
     pending_cf_indices.clear();
   };
 
@@ -249,56 +252,27 @@ std::optional<RenderOut> render(
     if (pending_tail_indices.empty()) {
       return;
     }
-    const std::vector<double> values =
-        evaluate_batch(vocal_model, pending_tail_rows, pending_tail_weights);
+    const std::vector<double> values = evaluate_batch(vocal_model, tail_batch);
     for (size_t i = 0; i < values.size(); i++) {
       voiced_source[pending_tail_indices[i]] = values[i];
     }
-    pending_tail_rows.clear();
-    pending_tail_weights.clear();
+    tail_batch.clear();
     pending_tail_indices.clear();
   };
 
-  const auto push_voiced = [&](size_t index, double phase, double row_mult) {
-    pending_voiced_indices.push_back(index);
-    pending_voiced_rows.push_back(normalized_phase_row(phase, row_mult));
-    pending_voiced_weights.insert(pending_voiced_weights.end(),
-                                  voiced_weights.begin(),
-                                  voiced_weights.end());
-    if (pending_voiced_indices.size() >= kResponseBatchSize) {
-      flush_voiced_add();
-    }
-  };
-
-  const auto push_cf = [&](size_t index, double row_position) {
-    pending_cf_indices.push_back(index);
-    pending_cf_rows.push_back(row_position);
-    pending_cf_weights.insert(
-        pending_cf_weights.end(), cf_weights.begin(), cf_weights.end());
-    if (pending_cf_indices.size() >= kResponseBatchSize) {
-      flush_cf_add();
-    }
-  };
-
-  const auto push_tail = [&](size_t index, double phase) {
-    pending_tail_indices.push_back(index);
-    pending_tail_rows.push_back(normalized_phase_row(phase, 1.0));
-    pending_tail_weights.insert(pending_tail_weights.end(),
-                                voiced_weights.begin(),
-                                voiced_weights.end());
-    if (pending_tail_indices.size() >= kResponseBatchSize) {
-      flush_tail_replace();
-    }
-  };
-
   for (PlanStageOut& stage : stages) {
-    const MorphCtl ctl = ctl_of(stage);
     if (stage.stageType == StageType::VoicedConsonant &&
         stage.key.has_value() && *stage.key == "麼") {
       applyDefaultSlotOverride(stage.startSlots);
       applyDefaultSlotOverride(stage.endSlots);
     }
 
+    // A request can render just the beginning of a longer score.
+    if (stage.uFirst >= static_cast<double>(total) ||
+        (!stage.hasVoicedLane && !stage.hasCfLane)) {
+      continue;
+    }
+    const MorphCtl ctl = ctl_of(stage);
     const double stage_start = stage.stageFirst;
     const double stage_end = stage.stageEndEx;
     const bool consonant_mode = isConsonantSymbol(stage.stageType, stage.key);
@@ -360,15 +334,21 @@ std::optional<RenderOut> render(
     double cf_cached_morph = 0.0;
     double cf_cached_tract = 0.0;
 
-    for (double t = stage.uFirst; t < stage.uEndEx; t++) {
+    const double end = std::min(stage.uEndEx, static_cast<double>(total));
+    for (double t = stage.uFirst; t < end; t++) {
       const size_t t_index =
           t > 0 ? static_cast<size_t>(t) : static_cast<size_t>(0);
+      const bool voiced_active =
+          stage.hasVoicedLane && t_index < owners.size() &&
+          owners[t_index] == stage.sidx && t_index < total;
+      const bool cf_active = stage.hasCfLane && t >= stage.cfLaneFirst &&
+                             t < stage.cfLaneEndEx && t_index < total;
+      if (!voiced_active && !cf_active) continue;
       const double morph =
           originalSpectralTransitionFraction(ctl, t, morph_start, morph_end);
       const bool use_left =
           stage.hasLeftSlots && stage.hasSplitSample && t < stage.splitSample;
-      if (stage.hasVoicedLane && t_index < owners.size() &&
-          owners[t_index] == stage.sidx && t_index < total) {
+      if (voiced_active) {
         const std::vector<std::optional<Slot3>>* start3 = &stage_start_slots;
         const std::vector<std::optional<Slot3>>* end3 = &stage_end_slots;
         const std::vector<std::optional<Slot3>>* left3 = &stage_left_slots;
@@ -404,18 +384,19 @@ std::optional<RenderOut> render(
             row_mult == voiced_cached_row_mult &&
             tail_fade == voiced_cached_tail_fade;
         if (!voiced_hit) {
-          fillVocalBandWeights(voiced_weights,
-                               slots_start,
-                               slots_end,
-                               morph,
-                               tract,
-                               band_f0,
-                               ref_f0,
-                               stage_controls,
-                               gains,
-                               row_mult,
-                               &tail_fade,
-                               true);
+          voiced_end = fillVocalBandWeights(voiced_weights,
+                                            slots_start,
+                                            slots_end,
+                                            morph,
+                                            tract,
+                                            band_f0,
+                                            ref_f0,
+                                            stage_controls,
+                                            gains,
+                                            row_mult,
+                                            &tail_fade,
+                                            true,
+                                            voiced_end);
           if (trimmed_active) {
             voiced_cache_valid = false;
           } else {
@@ -429,10 +410,21 @@ std::optional<RenderOut> render(
             voiced_cached_tail_fade = tail_fade;
           }
         }
-        push_voiced(t_index, phase_at(t_index), row_mult);
+        pending_voiced_indices.push_back(t_index);
+        const double position =
+            normalized_phase_row(phase_at(t_index), row_mult);
+        if (voiced_hit && voiced.size()) {
+          voiced.repeat(position);
+        } else {
+          voiced.append(
+              position,
+              0,
+              voiced_weights.data(),
+              std::min(voiced.width(), static_cast<size_t>(voiced_end)));
+        }
+        if (voiced.size() >= kResponseBatchSize) flush_voiced_add();
       }
-      if (stage.hasCfLane && t >= stage.cfLaneFirst && t < stage.cfLaneEndEx &&
-          t_index < total) {
+      if (cf_active) {
         const auto& clear_start =
             use_left ? stage_left_slots : stage_start_slots;
         const auto& clear_end = use_left ? stage_left_slots : stage_end_slots;
@@ -454,7 +446,18 @@ std::optional<RenderOut> render(
           cf_cached_morph = morph;
           cf_cached_tract = stage.tractScale;
         }
-        push_cf(t_index, t);
+        pending_cf_indices.push_back(t_index);
+        if (cf_hit && cf.size()) {
+          cf.repeat(t);
+        } else {
+          const auto count =
+              static_cast<size_t>(std::max(0, cf_active_hi - cf_active_lo + 1));
+          cf.append(t,
+                    static_cast<size_t>(cf_active_lo),
+                    cf_weights.data() + cf_active_lo,
+                    count);
+        }
+        if (cf.size() >= kResponseBatchSize) flush_cf_add();
       }
     }
   }
@@ -483,19 +486,26 @@ std::optional<RenderOut> render(
       const size_t t_index = static_cast<size_t>(t);
       const double morph = originalSpectralTransitionFraction(
           ctl, t, stage.stageFirst, stage.stageEndEx);
-      fillVocalBandWeights(voiced_weights,
-                           tail_start_slots,
-                           tail_end_slots,
-                           morph,
-                           stage.tractScale,
-                           f0_at(t_index),
-                           ref_f0,
-                           plan.controls,
-                           gains,
-                           1.0,
-                           nullptr,
-                           true);
-      push_tail(t_index, phase_at(t_index));
+      voiced_end = fillVocalBandWeights(voiced_weights,
+                                        tail_start_slots,
+                                        tail_end_slots,
+                                        morph,
+                                        stage.tractScale,
+                                        f0_at(t_index),
+                                        ref_f0,
+                                        plan.controls,
+                                        gains,
+                                        1.0,
+                                        nullptr,
+                                        true,
+                                        voiced_end);
+      pending_tail_indices.push_back(t_index);
+      tail_batch.append(
+          normalized_phase_row(phase_at(t_index), 1.0),
+          0,
+          voiced_weights.data(),
+          std::min(voiced.width(), static_cast<size_t>(voiced_end)));
+      if (tail_batch.size() >= kResponseBatchSize) flush_tail_replace();
     }
   }
   flush_tail_replace();
