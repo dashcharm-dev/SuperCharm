@@ -63,7 +63,11 @@ TEST(TimbreOpsTest, BandEdgesMatchRoundedCosinesAtClippedBoundaries) {
           }
           expected[static_cast<size_t>(j)] += 0.75 * factor;
         }
-        EXPECT_EQ(weights, expected);
+        // The multiply and add may be contracted in only one translation unit.
+        ASSERT_EQ(weights.size(), expected.size());
+        for (size_t j = 0; j < weights.size(); ++j) {
+          EXPECT_DOUBLE_EQ(weights[j], expected[j]) << "band " << j;
+        }
       }
     }
   }
