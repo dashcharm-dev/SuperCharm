@@ -117,6 +117,30 @@ TEST(TimbreOpsTest, VocalFilterReusesOnlyThePreviousActivePrefix) {
   }
 }
 
+TEST(TimbreOpsTest, ClearBandsClipBeforeAccumulatingAndClearPreviousRange) {
+  namespace engine = supercharm::engine;
+  std::vector<double> weights(5);
+  int first = 5;
+  int last = -1;
+  const auto fill =
+      [&](const std::vector<std::optional<engine::Slot3>>& slots) {
+        engine::fillClearBandWeights(
+            weights, slots, slots, 0, 1, &first, &last);
+      };
+  fill({engine::Slot3{1, -1e30, 20}, engine::Slot3{2, 20, 80}});
+  EXPECT_EQ(weights, (std::vector<double>{1, 1, 3, 2, 2}));
+  EXPECT_EQ(first, 0);
+  EXPECT_EQ(last, 4);
+  fill({engine::Slot3{3, 12, 20}});
+  EXPECT_EQ(weights, (std::vector<double>{0, 3, 3, 0, 0}));
+  EXPECT_EQ(first, 1);
+  EXPECT_EQ(last, 2);
+  fill({engine::Slot3{1, 40, 80}, engine::Slot3{1, -20, -10}});
+  EXPECT_EQ(weights, std::vector<double>(5));
+  EXPECT_EQ(first, 5);
+  EXPECT_EQ(last, -1);
+}
+
 TEST(TimbreOpsTest, SentinelFillHandlesInteriorAndWrap) {
   std::vector<double> interior = {1.0, -1.0, -1.0, 4.0};
   supercharm::ops::fill_sentinel_circular(interior);

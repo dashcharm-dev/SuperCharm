@@ -245,20 +245,17 @@ void fillClearBandWeights(std::vector<double>& weights,
     high *= tract_scale;
     const double j0 = roundHalfAway(low / 8.0 - 0.5);
     const double j1 = roundHalfAway(std::fmin(hz_limit, high) / 8.0 - 0.5);
-    for (double j = j0; j <= j1; j++) {
-      if (j < 0 || j >= band_count) {
-        continue;
-      }
-      const int band = static_cast<int>(j);
+    // Clip before converting to integers. Very large negative lower bounds
+    // can otherwise take unbounded time to advance to the first valid band.
+    if (!(j0 <= j1 && j0 < band_count && j1 >= 0) || weights.empty()) continue;
+    const int first = static_cast<int>(std::max(0.0, j0));
+    const int last = static_cast<int>(std::min(band_count - 1, j1));
+    if (active_lo && active_hi) {
+      *active_lo = std::min(*active_lo, first);
+      *active_hi = std::max(*active_hi, last);
+    }
+    for (int band = first; band <= last; ++band) {
       weights[static_cast<size_t>(band)] += amplitude;
-      if (active_lo != nullptr && active_hi != nullptr) {
-        if (band < *active_lo) {
-          *active_lo = band;
-        }
-        if (band > *active_hi) {
-          *active_hi = band;
-        }
-      }
     }
   }
 }
