@@ -178,7 +178,16 @@ std::optional<RenderOut> render(
   const double vocal_row_scale = vocal_rows / ref_f0;
   const auto normalized_phase_row = [&](double phase, double row_mult) {
     const double rm = row_mult != 0.0 ? row_mult : 1.0;
-    double row = std::fmod((phase / kTwoPi) * vocal_row_scale * rm, vocal_rows);
+    double row = (phase / kTwoPi) * vocal_row_scale * rm;
+    if (row >= 0.0 && row < 0x1p52) {
+      if (row < vocal_rows) return row;
+      // Whole periods are exact here. If division rounds up at a boundary,
+      // the negative remainder correction below restores one period.
+      const auto periods = static_cast<int64_t>(row / vocal_rows);
+      row -= static_cast<double>(periods) * vocal_rows;
+    } else {
+      row = std::fmod(row, vocal_rows);
+    }
     if (row < 0.0) {
       row += vocal_rows;
     }

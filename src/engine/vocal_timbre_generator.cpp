@@ -251,7 +251,11 @@ ins::Array generate_vocal_timbre_array(const TimbreCurves& curves,
   std::vector<double> band_matrix;
   generate_band_matrix(curves, {}, ins::CPUPlace(), used_bands, &band_matrix);
   if (dtype == ComputeDtype::F32) {
-    const std::vector<float> matrix_f32(band_matrix.begin(), band_matrix.end());
+    std::vector<float> matrix_f32(band_matrix.size());
+    std::transform(band_matrix.begin(),
+                   band_matrix.end(),
+                   matrix_f32.begin(),
+                   [](double value) { return static_cast<float>(value); });
     return ins::transpose_upload(
         matrix_f32, used_bands, kVocalTimbreRows, place);
   }

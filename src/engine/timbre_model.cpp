@@ -1,5 +1,6 @@
 #include "supercharm/engine/timbre_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -61,7 +62,11 @@ TimbreModel TimbreModel::from_dense_matrix(std::vector<double> matrix,
   model.info_.ref_f0 = ref_f0;
   const ins::Shape shape({rows, cols});
   if (dtype == ComputeDtype::F32) {
-    const std::vector<float> values(matrix.begin(), matrix.end());
+    std::vector<float> values(matrix.size());
+    std::transform(
+        matrix.begin(), matrix.end(), values.begin(), [](double value) {
+          return static_cast<float>(value);
+        });
     model.dense_matrix_ = ins::to_array(values, shape, ins::DType::F32, place);
   } else {
     model.dense_matrix_ = ins::to_array(matrix, shape, ins::DType::F64, place);
@@ -186,20 +191,7 @@ std::vector<double> TimbreModel::sample_batch(
     return sample(dense_matrix_, batch);
   }
   thread_local ins::PeriodicRowDot<float> sample_f32;
-  const std::vector<double>& source_weights = batch.weights();
-  std::vector<float> weights(source_weights.size());
-  for (size_t i = 0; i < source_weights.size(); ++i) {
-    weights[i] = static_cast<float>(source_weights[i]);
-  }
-  ins::RowDotBatch<float> converted(stored_bands());
-  converted.reserve(batch.size(), batch.weight_count());
-  for (const InsightRowInterval& interval : batch.intervals()) {
-    converted.append(interval.position,
-                     interval.first,
-                     weights.data() + interval.offset,
-                     interval.count);
-  }
-  const std::vector<float> values = sample_f32(dense_matrix_, converted);
+  const auto values = sample_f32.sample_cast(dense_matrix_, batch);
   return std::vector<double>(values.begin(), values.end());
 }
 
