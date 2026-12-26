@@ -40,6 +40,11 @@ cmake --build build
 # cmake -S . -B build-gpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=ON
 # cmake --build build-gpu
 
+# Optional: Iluvatar CoreX GPU backend (days 天数智芯, requires the CoreX SDK at /usr/local/corex;
+# the hardware has no FP64, so FP64 operators fall back to the CPU backend)
+# cmake -S . -B build-ixuca -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF -DSUPERCHARM_ENABLE_IXUCA=ON
+# cmake --build build-ixuca
+
 # Optional: GPU build tests (keep commented if not needed)
 # ctest --test-dir build-gpu --output-on-failure
 ```

@@ -160,6 +160,18 @@ current working directory (absolute paths are recommended).
 --list-devices
 ```
 
+## Precision flags
+
+```text
+--dtype f64         # default: double precision timbre models and sampling
+--dtype f32         # single precision on the same device (for GPUs without FP64)
+```
+
+`--dtype f32` keeps the selected device (`gpu:0`, `cpu:0`, daemon devices) but
+stores timbre matrices and evaluates timbre sampling in float32, so synthesis
+does not require an FP64-capable GPU (for example Iluvatar CoreX). The output
+is close to the `f64` result but not bit-identical.
+
 ## Remote deployment flags
 
 ```text

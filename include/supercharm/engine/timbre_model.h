@@ -7,6 +7,7 @@
 #include "insight/core/array.h"
 #include "insight/core/place.h"
 #include "insight/ops/periodic_row_dot.h"
+#include "supercharm/engine/compute_dtype.h"
 
 namespace supercharm::engine {
 
@@ -25,11 +26,14 @@ struct TimbreModelInfo {
 class TimbreModel {
  public:
   static TimbreModel from_timbre_curves(
-      const TimbreCurves& curves, const ins::Place& place = ins::CPUPlace());
+      const TimbreCurves& curves,
+      const ins::Place& place = ins::CPUPlace(),
+      ComputeDtype dtype = ComputeDtype::F64);
 
   static TimbreModel from_fricative_source(
       const std::string& source_path,
-      const ins::Place& place = ins::CPUPlace());
+      const ins::Place& place = ins::CPUPlace(),
+      ComputeDtype dtype = ComputeDtype::F64);
 
   const TimbreModelInfo& info() const { return info_; }
   // Columns after this prefix are implicitly zero in the logical matrix.
@@ -37,6 +41,7 @@ class TimbreModel {
     return static_cast<size_t>(dense_matrix_.shape().dim(1));
   }
   const ins::Place& place() const { return place_; }
+  ComputeDtype compute_dtype() const { return dtype_; }
 
   double sample_at_phase(double phase,
                          const double* band_weights,
@@ -59,7 +64,8 @@ class TimbreModel {
                                        int64_t rows,
                                        int64_t cols,
                                        double ref_f0,
-                                       const ins::Place& place);
+                                       const ins::Place& place,
+                                       ComputeDtype dtype);
 
   double sample_normalized_row(double row_f, const double* band_weights) const;
 
@@ -70,6 +76,7 @@ class TimbreModel {
   TimbreModelInfo info_;
   ins::Array dense_matrix_;
   ins::Place place_;
+  ComputeDtype dtype_ = ComputeDtype::F64;
 };
 
 }  // namespace supercharm::engine

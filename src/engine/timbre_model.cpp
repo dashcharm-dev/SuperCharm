@@ -16,13 +16,29 @@ namespace {
 
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
+template <class T>
+double interpolate_row_dot(const T* row_lo,
+                           const T* row_hi,
+                           int64_t cols,
+                           double frac,
+                           const double* band_weights) {
+  double sum = 0.0;
+  for (int64_t j = 0; j < cols; ++j) {
+    const double lo = static_cast<double>(row_lo[j]);
+    const double hi = static_cast<double>(row_hi[j]);
+    sum += (lo + (hi - lo) * frac) * band_weights[j];
+  }
+  return sum;
+}
+
 }  // namespace
 
 TimbreModel TimbreModel::from_dense_matrix(std::vector<double> matrix,
                                            int64_t rows,
                                            int64_t cols,
                                            double ref_f0,
-                                           const ins::Place& place) {
+                                           const ins::Place& place,
+                                           ComputeDtype dtype) {
   if (rows <= 0 || cols <= 0) {
     throw std::invalid_argument(
         "invalid timbre model dimensions: rows=" + std::to_string(rows) +
@@ -39,31 +55,41 @@ TimbreModel TimbreModel::from_dense_matrix(std::vector<double> matrix,
   }
   TimbreModel model;
   model.place_ = place;
+  model.dtype_ = dtype;
   model.info_.rows = rows;
   model.info_.cols = cols;
   model.info_.ref_f0 = ref_f0;
   const ins::Shape shape({rows, cols});
-  model.dense_matrix_ = ins::to_array(matrix, shape, ins::DType::F64, place);
+  if (dtype == ComputeDtype::F32) {
+    const std::vector<float> values(matrix.begin(), matrix.end());
+    model.dense_matrix_ = ins::to_array(values, shape, ins::DType::F32, place);
+  } else {
+    model.dense_matrix_ = ins::to_array(matrix, shape, ins::DType::F64, place);
+  }
   return model;
 }
 
 TimbreModel TimbreModel::from_timbre_curves(const TimbreCurves& curves,
-                                            const ins::Place& place) {
+                                            const ins::Place& place,
+                                            ComputeDtype dtype) {
   TimbreModel model;
   model.place_ = place;
+  model.dtype_ = dtype;
   model.info_ = {kVocalTimbreRows, kVocalTimbreBands, kVocalTimbreReferenceF0};
-  model.dense_matrix_ = generate_vocal_timbre_array(curves, place);
+  model.dense_matrix_ = generate_vocal_timbre_array(curves, place, dtype);
   return model;
 }
 
 TimbreModel TimbreModel::from_fricative_source(const std::string& source_path,
-                                               const ins::Place& place) {
+                                               const ins::Place& place,
+                                               ComputeDtype dtype) {
   const FricativeSourceData source = load_fricative_source(source_path);
   return from_dense_matrix(generate_fricative_timbre_matrix(source),
                            source.rows,
                            kFricativeTimbreBands,
                            80.0,
-                           place);
+                           place,
+                           dtype);
 }
 
 double TimbreModel::sample_normalized_row(double row_f,
@@ -81,15 +107,22 @@ double TimbreModel::sample_normalized_row(double row_f,
     const int64_t lo = static_cast<int64_t>(std::floor(row_f));
     const int64_t hi = lo + 1 == rows ? 0 : lo + 1;
     const double frac = row_f - static_cast<double>(lo);
-    const double* row_lo = dense_matrix_.data<double>() +
-                           static_cast<size_t>(lo) * static_cast<size_t>(cols);
-    const double* row_hi = dense_matrix_.data<double>() +
-                           static_cast<size_t>(hi) * static_cast<size_t>(cols);
-    double sum = 0.0;
-    for (int64_t j = 0; j < cols; ++j) {
-      sum += (row_lo[j] + (row_hi[j] - row_lo[j]) * frac) * band_weights[j];
+    const size_t offset_lo =
+        static_cast<size_t>(lo) * static_cast<size_t>(cols);
+    const size_t offset_hi =
+        static_cast<size_t>(hi) * static_cast<size_t>(cols);
+    if (dtype_ == ComputeDtype::F32) {
+      return interpolate_row_dot(dense_matrix_.data<float>() + offset_lo,
+                                 dense_matrix_.data<float>() + offset_hi,
+                                 cols,
+                                 frac,
+                                 band_weights);
     }
-    return sum;
+    return interpolate_row_dot(dense_matrix_.data<double>() + offset_lo,
+                               dense_matrix_.data<double>() + offset_hi,
+                               cols,
+                               frac,
+                               band_weights);
   }
   ins::RowDotBatch<double> batch(stored_bands());
   batch.append(row_f, 0, band_weights, stored_bands());
@@ -134,7 +167,7 @@ std::vector<double> TimbreModel::sample_normalized_rows(
     return {};
   }
   const size_t width = stored_bands();
-  if (width != cols) {
+  if (width != cols || dtype_ == ComputeDtype::F32) {
     ins::RowDotBatch<double> batch(width);
     batch.reserve(n, n * width);
     for (size_t i = 0; i < n; ++i) {
@@ -148,8 +181,26 @@ std::vector<double> TimbreModel::sample_normalized_rows(
 
 std::vector<double> TimbreModel::sample_batch(
     const ins::RowDotBatch<double>& batch) const {
-  thread_local ins::PeriodicRowDot<double> sample;
-  return sample(dense_matrix_, batch);
+  if (dtype_ == ComputeDtype::F64) {
+    thread_local ins::PeriodicRowDot<double> sample;
+    return sample(dense_matrix_, batch);
+  }
+  thread_local ins::PeriodicRowDot<float> sample_f32;
+  const std::vector<double>& source_weights = batch.weights();
+  std::vector<float> weights(source_weights.size());
+  for (size_t i = 0; i < source_weights.size(); ++i) {
+    weights[i] = static_cast<float>(source_weights[i]);
+  }
+  ins::RowDotBatch<float> converted(stored_bands());
+  converted.reserve(batch.size(), batch.weight_count());
+  for (const InsightRowInterval& interval : batch.intervals()) {
+    converted.append(interval.position,
+                     interval.first,
+                     weights.data() + interval.offset,
+                     interval.count);
+  }
+  const std::vector<float> values = sample_f32(dense_matrix_, converted);
+  return std::vector<double>(values.begin(), values.end());
 }
 
 std::vector<double> TimbreModel::sample_at_phases(

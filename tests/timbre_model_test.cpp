@@ -198,6 +198,36 @@ TEST_F(TimbreModelTest, SourceModelMatchesReference) {
   }
 }
 
+TEST_F(TimbreModelTest, F32SourceModelMatchesF64Reference) {
+  auto model_f32 = supercharm::engine::TimbreModel::from_fricative_source(
+      source_path_.string(),
+      ins::CPUPlace(),
+      supercharm::engine::ComputeDtype::F32);
+  EXPECT_EQ(model_f32.compute_dtype(), supercharm::engine::ComputeDtype::F32);
+  const std::vector<double> matrix = reference_synthetic_matrix();
+  const std::vector<double> row_positions = {0.0, 0.5, 1.25, 7.5, -1.0, 8.0};
+  std::vector<double> weights(row_positions.size() * 1000, 0.0);
+  for (size_t i = 0; i < row_positions.size(); ++i) {
+    weights[i * 1000 + 1] = 0.5 + 0.1 * static_cast<double>(i);
+    weights[i * 1000 + 2] = -0.25 + 0.05 * static_cast<double>(i);
+    weights[i * 1000 + 3] = 1.0 - 0.1 * static_cast<double>(i);
+  }
+  const std::vector<double> batch =
+      model_f32.sample_at_rows(row_positions, weights);
+  for (size_t i = 0; i < row_positions.size(); ++i) {
+    std::vector<double> single_weights(
+        weights.begin() + static_cast<std::ptrdiff_t>(i * 1000),
+        weights.begin() + static_cast<std::ptrdiff_t>((i + 1) * 1000));
+    const double expected =
+        reference_sample(matrix, row_positions[i], single_weights);
+    const double scalar =
+        model_f32.sample_at_row(row_positions[i], single_weights.data());
+    const double tolerance = 1e-5 * (1.0 + std::abs(expected));
+    EXPECT_NEAR(batch[i], expected, tolerance) << "row index " << i;
+    EXPECT_NEAR(scalar, expected, tolerance) << "row index " << i;
+  }
+}
+
 TEST(TimbreModelErrorTest, RejectsMissingSourceFileWithFriendlyMessage) {
   const auto path = temp_source_path("supercharm_missing_fricative_source.bin");
   std::error_code error;

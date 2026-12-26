@@ -39,6 +39,11 @@ cmake --build build
 # cmake -S . -B build-gpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=ON
 # cmake --build build-gpu
 
+# 選用：編譯天數智芯 CoreX GPU 後端（需要 /usr/local/corex 下的 CoreX SDK；
+# 該硬體不支援 FP64，F64 算子會自動回退到 CPU 後端）
+# cmake -S . -B build-ixuca -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERCHARM_ENABLE_CUDA=OFF -DSUPERCHARM_ENABLE_IXUCA=ON
+# cmake --build build-ixuca
+
 # 選用：GPU 建置下的測試（不需要時請保持註解）
 # ctest --test-dir build-gpu --output-on-failure
 ```

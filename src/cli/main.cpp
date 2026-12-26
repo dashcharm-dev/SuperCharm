@@ -62,6 +62,8 @@ struct CliOptions {
   std::string host = "127.0.0.1";
   int port = 8693;
   std::string device = "auto";
+  supercharm::engine::ComputeDtype dtype =
+      supercharm::engine::ComputeDtype::F64;
   std::string auth_token_file;
   std::string tls_cert;
   std::string tls_key;
@@ -100,6 +102,8 @@ void print_usage(std::ostream& out) {
       << "  --port <port>                Daemon or client port (default 8693)\n"
       << "  --device <spec>              auto | gpu | gpu:N | cpu:0 (default "
          "auto)\n"
+      << "  --dtype <f32|f64>            Compute precision for synthesis "
+         "(default f64)\n"
       << "  --scheduler-window-ms <ms>   Daemon request batching window in "
          "milliseconds (default 2)\n"
       << "  --micro-batch-window-ms <ms> Per-device response batch window in "
@@ -188,6 +192,16 @@ CliOptions parse_args(int argc, char** argv) {
       options.port = port;
     } else if (arg == "--device") {
       options.device = require_value(argc, argv, i, arg);
+    } else if (arg == "--dtype") {
+      const std::string value = require_value(argc, argv, i, arg);
+      if (value == "f64") {
+        options.dtype = supercharm::engine::ComputeDtype::F64;
+      } else if (value == "f32") {
+        options.dtype = supercharm::engine::ComputeDtype::F32;
+      } else {
+        throw std::invalid_argument("invalid --dtype value \"" + value +
+                                    "\"; supported values: f32, f64");
+      }
     } else if (arg == "--scheduler-window-ms") {
       const std::string value = require_value(argc, argv, i, arg);
       size_t consumed = 0;
@@ -693,8 +707,8 @@ int run_synthesize(const CliOptions& options) {
   const std::string fricative_source =
       supercharm::engine::resolve_fricative_source_path(bank.voicebank_dir);
   const auto fricative_model =
-      supercharm::engine::TimbreModel::from_fricative_source(fricative_source,
-                                                             place);
+      supercharm::engine::TimbreModel::from_fricative_source(
+          fricative_source, place, options.dtype);
 
   auto result = supercharm::engine::synthesize(
       *request, *voicebank.assets, nullptr, fricative_model, &error);
@@ -899,6 +913,8 @@ struct DaemonJob {
 
 struct DaemonDevice {
   ins::Place place;
+  supercharm::engine::ComputeDtype dtype =
+      supercharm::engine::ComputeDtype::F64;
   std::vector<std::shared_ptr<const supercharm::engine::TimbreModel>>
       fricative_models;
   std::mutex mutex;
@@ -1062,7 +1078,9 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
                   vocal_model =
                       std::make_shared<supercharm::engine::TimbreModel>(
                           supercharm::engine::TimbreModel::from_timbre_curves(
-                              *job->request.vocal_timbre, device->place));
+                              *job->request.vocal_timbre,
+                              device->place,
+                              device->dtype));
                   std::lock_guard<std::mutex> lock(device->vocal_models_mutex);
                   while (device->vocal_models.size() >= kMaxCachedVocalModels) {
                     const uint64_t evicted = device->vocal_model_lru.front();
@@ -1415,6 +1433,7 @@ int run_daemon(const CliOptions& options) {
   for (const ins::Place& place : devices) {
     auto device = std::make_unique<DaemonDevice>();
     device->place = place;
+    device->dtype = options.dtype;
     for (const auto& config : bank_configs) {
       const std::string fricative_source =
           supercharm::engine::resolve_fricative_source_path(
@@ -1422,7 +1441,7 @@ int run_daemon(const CliOptions& options) {
       device->fricative_models.push_back(
           std::make_shared<supercharm::engine::TimbreModel>(
               supercharm::engine::TimbreModel::from_fricative_source(
-                  fricative_source, place)));
+                  fricative_source, place, options.dtype)));
     }
     device->batcher = std::make_unique<supercharm::engine::DeviceBatcher>(
         2048, options.micro_batch_window_ms);
