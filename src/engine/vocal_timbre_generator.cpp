@@ -245,10 +245,16 @@ std::vector<int> normalize_selected_bands(const std::vector<int>& bands) {
 }  // namespace
 
 ins::Array generate_vocal_timbre_array(const TimbreCurves& curves,
-                                       const ins::Place& place) {
+                                       const ins::Place& place,
+                                       ComputeDtype dtype) {
   const int used_bands = max_used_band() + 1;
   std::vector<double> band_matrix;
   generate_band_matrix(curves, {}, ins::CPUPlace(), used_bands, &band_matrix);
+  if (dtype == ComputeDtype::F32) {
+    const std::vector<float> matrix_f32(band_matrix.begin(), band_matrix.end());
+    return ins::transpose_upload(
+        matrix_f32, used_bands, kVocalTimbreRows, place);
+  }
   return ins::transpose_upload(
       band_matrix, used_bands, kVocalTimbreRows, place);
 }

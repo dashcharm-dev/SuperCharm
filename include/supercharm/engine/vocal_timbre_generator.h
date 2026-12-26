@@ -5,6 +5,7 @@
 
 #include "insight/core/array.h"
 #include "insight/core/place.h"
+#include "supercharm/engine/compute_dtype.h"
 #include "supercharm/engine/timbre_curves.h"
 
 namespace supercharm::engine {
@@ -21,7 +22,8 @@ std::vector<double> generate_vocal_timbre_matrix(const TimbreCurves& curves);
 
 // Returns only the populated prefix of each row. Higher bands are zero.
 ins::Array generate_vocal_timbre_array(const TimbreCurves& curves,
-                                       const ins::Place& place);
+                                       const ins::Place& place,
+                                       ComputeDtype dtype = ComputeDtype::F64);
 
 struct VocalTimbreBandColumn {
   int band = 0;

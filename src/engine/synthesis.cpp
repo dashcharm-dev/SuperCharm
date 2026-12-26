@@ -698,8 +698,10 @@ std::optional<SynthesisResult> synthesize(
   std::optional<TimbreModel> generated_vocal;
   const TimbreModel* effective_vocal = vocal_model;
   if (effective_vocal == nullptr && request.vocal_timbre.has_value()) {
-    generated_vocal.emplace(TimbreModel::from_timbre_curves(
-        *request.vocal_timbre, fricative_model.place()));
+    generated_vocal.emplace(
+        TimbreModel::from_timbre_curves(*request.vocal_timbre,
+                                        fricative_model.place(),
+                                        fricative_model.compute_dtype()));
     effective_vocal = &*generated_vocal;
   }
   if (effective_vocal == nullptr) {

@@ -30,6 +30,8 @@ endfunction()
 option(SUPERCHARM_BUILD_TESTS "Build SuperCharm tests" ON)
 option(SUPERCHARM_ENABLE_CUDA
        "Enable the Insight7 CUDA backend when a CUDA toolkit is available" ON)
+option(SUPERCHARM_ENABLE_IXUCA
+       "Enable the Insight7 IXUCA backend (Iluvatar CoreX GPU)" OFF)
 option(SUPERCHARM_ENABLE_TLS
        "Build built-in HTTPS/TLS support (requires OpenSSL)" ON)
 
@@ -85,9 +87,15 @@ set(INSIGHT_WITH_ROCM
 set(INSIGHT_WITH_SDAA
     OFF
     CACHE STRING "" FORCE)
-set(INSIGHT_WITH_IXUCA
-    OFF
-    CACHE STRING "" FORCE)
+if(SUPERCHARM_ENABLE_IXUCA)
+  set(INSIGHT_WITH_IXUCA
+      ON
+      CACHE STRING "" FORCE)
+else()
+  set(INSIGHT_WITH_IXUCA
+      OFF
+      CACHE STRING "" FORCE)
+endif()
 if(SUPERCHARM_ENABLE_CUDA)
   set(INSIGHT_WITH_CUDA
       ON
@@ -293,5 +301,17 @@ if(TARGET insight_cuda_backend)
       COMMAND
         ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:insight_cuda_backend>" "$<TARGET_FILE_DIR:${_target}>")
+  endforeach()
+endif()
+
+if(TARGET insight_ixuca_backend)
+  foreach(_target IN LISTS _supercharm_runtime_targets)
+    add_dependencies(${_target} insight_ixuca_backend)
+    add_custom_command(
+      TARGET ${_target}
+      POST_BUILD
+      COMMAND
+        ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:insight_ixuca_backend>" "$<TARGET_FILE_DIR:${_target}>")
   endforeach()
 endif()
