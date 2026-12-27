@@ -84,6 +84,128 @@ bool read_required_number(const Jv& object,
   return true;
 }
 
+bool read_recording(const Jv& source,
+                    RecordedTimbre& result,
+                    std::string* error) {
+  const std::string path = "recorded_timbre";
+  auto integer = [&](const Jv& object,
+                     const char* field,
+                     const std::string& at,
+                     int lo,
+                     int hi,
+                     int& out) {
+    double v = 0;
+    if (!read_required_number(object, field, at, v, error)) return false;
+    if (v < lo || v > hi || std::trunc(v) != v)
+      return fail(error,
+                  at + "." + field + " must be an integer from " +
+                      std::to_string(lo) + " to " + std::to_string(hi));
+    out = static_cast<int>(v);
+    return true;
+  };
+  if (!integer(source, "sample_rate", path, 8000, 192000, result.sample_rate))
+    return false;
+  auto controls = [&](const char* name, double minimum, auto& target) {
+    const auto* data = source.get(name);
+    if (!data) return true;
+    if (data->t != Jv::ARR || data->a.size() != target.size())
+      return fail(error, path + "." + name + " expects 50 harmonic values");
+    for (size_t i = 0; i < target.size(); ++i) {
+      const auto& item = data->a[i];
+      if (item.t != Jv::NUM || !(item.n >= minimum && item.n <= 1))
+        return fail(error,
+                    path + "." + name + " value outside supported range");
+      target[i] = item.n;
+    }
+    return true;
+  };
+  if (!controls("thickness", -1, result.thickness) ||
+      !controls("shaping", 0, result.shaping))
+    return false;
+  if (const auto* spectrum = source.get("spectrum")) {
+    if (source.get("shaping"))
+      return fail(error, "recorded_timbre.shaping requires PCM and regions");
+    const auto at = path + ".spectrum";
+    if (source.get("samples") || source.get("regions") ||
+        result.sample_rate != 16000 || spectrum->t != Jv::OBJ)
+      return fail(
+          error, at + " expects 16000 Hz spectral data without PCM or markers");
+    if (!integer(*spectrum, "frame_size", at, 8, 20000, result.frame_size) ||
+        !read_required_number(
+            *spectrum, "reference_hz", at, result.reference_hz, error))
+      return false;
+    auto read_table = [&](const char* key, size_t limit, auto& table) {
+      const auto* data = spectrum->get(key);
+      if (!data || data->t != Jv::ARR || data->a.empty() ||
+          data->a.size() > limit)
+        return fail(error,
+                    at + "." + key + " is missing, empty or exceeds " +
+                        std::to_string(limit) + " rows");
+      for (const auto& row : data->a) {
+        auto& dest = table.emplace_back();
+        if (row.t != Jv::ARR || row.a.size() != dest.size())
+          return fail(error,
+                      at + "." + key + " expects rows of " +
+                          std::to_string(dest.size()) + " numbers");
+        for (size_t j = 0; j < dest.size(); ++j) {
+          if (row.a[j].t != Jv::NUM || !std::isfinite(row.a[j].n))
+            return fail(
+                error,
+                at + "." + key + " contains a non-finite or non-numeric entry");
+          dest[j] = row.a[j].n;
+        }
+      }
+      return true;
+    };
+    return read_table("bins",
+                      static_cast<size_t>(result.frame_size / 2),
+                      result.bins) &&
+           read_table("peaks", 256, result.peaks) &&
+           (!spectrum->get("knots") ||
+            read_table("knots", 16384, result.knots));
+  }
+  const auto* pcm = source.get("samples");
+  if (!pcm || pcm->t != Jv::ARR || pcm->a.empty() || pcm->a.size() > 960000)
+    return fail(
+        error, "recorded_timbre.samples must contain 1 to 960000 mono samples");
+  result.samples.reserve(pcm->a.size());
+  for (const auto& v : pcm->a) {
+    if (v.t != Jv::NUM || !std::isfinite(v.n) || std::abs(v.n) > 8)
+      return fail(
+          error,
+          "recorded_timbre.samples must be finite normalized PCM values");
+    result.samples.push_back(v.n);
+  }
+  const auto* regions = source.get("regions");
+  if (!regions || regions->t != Jv::ARR || regions->a.empty() ||
+      regions->a.size() > 50)
+    return fail(error,
+                "recorded_timbre.regions must contain 1 to 50 marked regions");
+  const int last = static_cast<int>(result.samples.size()) - 1;
+  for (const auto& value : regions->a) {
+    const auto at =
+        path + ".regions[" + std::to_string(result.regions.size()) + "]";
+    HarmonicRegion r;
+    if (!integer(value, "start", at, 0, last, r.start) ||
+        !integer(value, "end", at, r.start + 1, last, r.end) ||
+        !integer(value, "multiplier", at, 1, 50, r.multiplier) ||
+        !read_required_number(value, "start_hz", at, r.start_hz, error) ||
+        !read_required_number(value, "end_hz", at, r.end_hz, error))
+      return false;
+    const auto* enabled = value.get("enabled");
+    if (!enabled || enabled->t != Jv::ARR ||
+        enabled->a.size() != r.enabled.size())
+      return fail(error, at + ".enabled must contain exactly 50 boolean flags");
+    for (size_t i = 0; i < r.enabled.size(); i++) {
+      if (enabled->a[i].t != Jv::BOOL)
+        return fail(error, at + ".enabled must only contain booleans");
+      r.enabled[i] = enabled->a[i].b;
+    }
+    result.regions.push_back(r);
+  }
+  return true;
+}
+
 bool read_optional_number(const Jv& object,
                           const char* key,
                           const std::string& path,
@@ -724,6 +846,15 @@ std::optional<SynthesisRequest> parse_synthesis_request_json(
       }
       request.vocal_timbre = std::move(*parsed_timbre);
     }
+  }
+  if (const Jv* recording = root.get("recorded_timbre");
+      recording && recording->t != Jv::NUL) {
+    if (request.vocal_timbre) {
+      fail(error, "Specify only one of timbre and recorded_timbre");
+      return std::nullopt;
+    }
+    if (!read_recording(*recording, request.recorded_timbre.emplace(), error))
+      return std::nullopt;
   }
   if (const Jv* filter = root.get("timbre_filter")) {
     if (!read_timbre_filter(*filter, request.timbre_filter, error)) {

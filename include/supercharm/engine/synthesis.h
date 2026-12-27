@@ -8,6 +8,7 @@
 
 #include "supercharm/engine/assets.h"
 #include "supercharm/engine/expand.h"
+#include "supercharm/engine/recorded_timbre.h"
 #include "supercharm/engine/render.h"
 #include "supercharm/engine/scoreplan.h"
 #include "supercharm/engine/spectral_parameters.h"
@@ -91,6 +92,7 @@ struct SynthesisRequest {
   std::vector<SynthPitchCurvePoint> pitch_curve;
   VoiceSlotParams voice;
   std::optional<TimbreCurves> vocal_timbre;
+  std::optional<RecordedTimbre> recorded_timbre;
   Gains timbre_filter;
   std::vector<TechniqueEvent> techniques;
   double clear_consonant_gain = 1.0;

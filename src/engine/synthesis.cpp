@@ -428,10 +428,11 @@ std::optional<SynthesisResult> synthesize(
                 std::to_string(request.sample_rate) +
                 "; supported sample rate: 16000");
   }
-  if (!request.vocal_timbre.has_value() && vocal_model == nullptr) {
+  if (!request.vocal_timbre.has_value() && !request.recorded_timbre &&
+      vocal_model == nullptr) {
     return fail(
         "missing vocal timbre: include a \"timbre\" object with the six "
-        "timbre curves in the synthesis request");
+        "timbre curves or a recorded_timbre source in the synthesis request");
   }
   if (!std::isfinite(request.clear_consonant_gain)) {
     return fail("clear_consonant_gain must be finite, got " +
@@ -697,6 +698,15 @@ std::optional<SynthesisResult> synthesize(
 
   std::optional<TimbreModel> generated_vocal;
   const TimbreModel* effective_vocal = vocal_model;
+  if (effective_vocal == nullptr && request.recorded_timbre) {
+    try {
+      generated_vocal.emplace(TimbreModel::from_recording(
+          *request.recorded_timbre, fricative_model.place()));
+      effective_vocal = &*generated_vocal;
+    } catch (const std::exception& exception) {
+      return fail(exception.what());
+    }
+  }
   if (effective_vocal == nullptr && request.vocal_timbre.has_value()) {
     generated_vocal.emplace(
         TimbreModel::from_timbre_curves(*request.vocal_timbre,
@@ -707,7 +717,7 @@ std::optional<SynthesisResult> synthesize(
   if (effective_vocal == nullptr) {
     return fail(
         "missing vocal timbre: include a \"timbre\" object with the six "
-        "timbre curves in the synthesis request");
+        "timbre curves or a recorded_timbre source in the synthesis request");
   }
   std::string render_error;
   auto mix = render_voice(request,
