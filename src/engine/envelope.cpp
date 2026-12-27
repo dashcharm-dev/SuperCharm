@@ -21,12 +21,12 @@ std::vector<Extremum> findExtrema(const double* source,
     if (!(win > 0) || win > static_cast<double>(len - j)) break;
     double best = findMaximum ? -1e100 : 1e100;
     double bestIdx = static_cast<double>(j);
-    for (double k = static_cast<double>(j); k < j + win; k++) {
-      const size_t ki = static_cast<size_t>(k);
+    const size_t end = j + static_cast<size_t>(win);
+    for (size_t ki = j; ki < end; ++ki) {
       const double v = source[ki];
       if (findMaximum ? v > best : v < best) {
         best = v;
-        bestIdx = k;
+        bestIdx = static_cast<double>(ki);
       }
     }
     if (std::isfinite(best) && (out.empty() || out.back().sample != bestIdx)) {
@@ -55,17 +55,39 @@ void smoothExtrema(std::vector<Extremum>& extrema, int radius) {
   }
 }
 
-void smoothInPlace(double* values, size_t len, int maxRadius) {
-  std::vector<double> snap(values, values + len);
-  for (size_t i = 0; i < len; i++) {
+// Use independent accumulators for neighboring outputs. A rolling sum
+// would change rounding and propagate nonfinite values outside their window.
+static void smoothSamples(const double* input,
+                          double* output,
+                          size_t len,
+                          int maxRadius) {
+  size_t i = 0;
+  while (i < len) {
+    if (maxRadius == 7 && i >= 7 && len - i >= 11) {
+      double sums[4] = {};
+      for (size_t k = i - 7; k <= i + 7; ++k) {
+        for (size_t lane = 0; lane < 4; ++lane) sums[lane] += input[k + lane];
+      }
+      for (size_t lane = 0; lane < 4; ++lane)
+        output[i + lane] = sums[lane] / 15.0;
+      i += 4;
+      continue;
+    }
     const int64_t r = std::min<int64_t>({maxRadius,
                                          static_cast<int64_t>(i),
                                          static_cast<int64_t>(len - 1 - i)});
     double s = 0;
-    for (int64_t k = i - r; k <= static_cast<int64_t>(i) + r; k++)
-      s += snap[static_cast<size_t>(k)];
-    values[i] = s / (2.0 * r + 1.0);
+    for (int64_t k = static_cast<int64_t>(i) - r;
+         k <= static_cast<int64_t>(i) + r;
+         ++k)
+      s += input[static_cast<size_t>(k)];
+    output[i++] = s / (2.0 * r + 1.0);
   }
+}
+
+void smoothInPlace(double* values, size_t len, int maxRadius) {
+  std::vector<double> snap(values, values + len);
+  smoothSamples(snap.data(), values, len, maxRadius);
 }
 
 static double lerpSamples(double a, double b, double sa, double sb, double s) {
@@ -95,8 +117,9 @@ std::optional<std::vector<double>> buildEnvelope(const double* source,
   const Extremum& last = ext.back();
   for (double i = last.sample; i < static_cast<double>(len); i++)
     values[static_cast<size_t>(i)] = last.value;
-  smoothInPlace(values.data(), len, 7);
-  return values;
+  std::vector<double> result(len);
+  smoothSamples(values.data(), result.data(), len, 7);
+  return result;
 }
 
 double mapSample(double s, double lower, double upper) {
@@ -224,7 +247,7 @@ void clearFricativeNormalizeRun(double* source,
   }
   std::vector<double> tmp(blocks);
   for (int pass = 0; pass < 4; pass++) {
-    tmp = peaks;
+    tmp.swap(peaks);
     for (size_t i = 0; i < blocks; i++) {
       const int64_t r = std::min<int64_t>(
           {12, static_cast<int64_t>(i), static_cast<int64_t>(blocks - 1 - i)});

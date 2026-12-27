@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "insight/init.h"
+#include "supercharm/engine/envelope.h"
 #include "supercharm/engine/primitives.h"
 #include "supercharm/engine/spectral_parameters.h"
 #include "supercharm/ops/timbre_ops.h"
@@ -20,6 +21,27 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kTwoPi = 6.28318530717958647692;
 
 }  // namespace
+
+TEST(EnvelopeTest, SmoothingPreservesWindowOrderAtEdgesAndAcrossGroups) {
+  for (size_t n = 1; n <= 64; ++n) {
+    std::vector<double> input(n);
+    for (size_t i = 0; i < n; ++i) {
+      input[i] = i % 5 == 0 ? 1e16 : (i % 5 == 2 ? -1e16 : 1.25);
+    }
+    for (int radius : {0, 2, 7, 12}) {
+      auto actual = input;
+      supercharm::engine::smoothInPlace(actual.data(), n, radius);
+      for (size_t i = 0; i < n; ++i) {
+        const size_t r =
+            (std::min)({static_cast<size_t>(radius), i, n - 1 - i});
+        double sum = 0;
+        for (size_t j = i - r; j <= i + r; ++j) sum += input[j];
+        EXPECT_EQ(actual[i], sum / static_cast<double>(2 * r + 1))
+            << "length " << n << " radius " << radius << " index " << i;
+      }
+    }
+  }
+}
 
 TEST(TimbreOpsTest, BandIndexPreservesHalfTiesAndAdjacentValues) {
   namespace engine = supercharm::engine;
