@@ -11,7 +11,7 @@
 - Added architecture, CLI, and branch-edition documentation.
 - Added a CMake skeleton that requires Insight7 and builds `supercharm_core`
   on CPU.
-- Added the Paddle-style pre-commit/lint configuration baseline.
+- Added the pre-commit/lint configuration baseline.
 - Added the Insight7-backed timbre response evaluator (scalar and batched
   paths), device-selection helpers, a `SuperCharm` CLI entry (`--version`,
   `--list-devices`), and CTest coverage.

@@ -23,9 +23,8 @@ This repository is the backend of the SuperCharm project, implemented as a cross
 ### Build from source
 
 ```bash
-git clone https://github.com/dashcharm-dev/SuperCharm.git
+git clone --recurse-submodules https://github.com/dashcharm-dev/SuperCharm.git
 cd SuperCharm
-git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insight7.git third_party/Insight7
 
 # CPU build (add -DSUPERCHARM_ENABLE_TLS=OFF if OpenSSL is not installed;
 # if OpenSSL is installed in a non-default prefix such as vcpkg, add

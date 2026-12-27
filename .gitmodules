@@ -1,0 +1,4 @@
+[submodule "third_party/Insight7"]
+	path = third_party/Insight7
+	url = https://github.com/dashcharm-dev/Insight7.git
+	branch = main

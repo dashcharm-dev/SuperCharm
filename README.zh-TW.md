@@ -23,9 +23,8 @@
 ### 從原始碼編譯
 
 ```bash
-git clone https://github.com/dashcharm-dev/SuperCharm.git
+git clone --recurse-submodules https://github.com/dashcharm-dev/SuperCharm.git
 cd SuperCharm
-git clone --depth 1 --recurse-submodules https://github.com/dashcharm-dev/Insight7.git third_party/Insight7
 
 # CPU 建置（未安裝 OpenSSL 時請在設定指令末尾加入 -DSUPERCHARM_ENABLE_TLS=OFF；
 # 已安裝但位於非預設位置（例如 vcpkg）時，請在設定指令加入 -DCMAKE_PREFIX_PATH=<OpenSSL 前綴>）

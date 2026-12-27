@@ -1,0 +1,33 @@
+name: Update Insight7 submodule
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-insight7
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Update Insight7 to latest main
+        run: |
+          git submodule update --remote third_party/Insight7
+          if git diff --quiet -- third_party/Insight7; then
+            echo "Insight7 is already at the latest main"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add third_party/Insight7
+          git commit -m "Update Insight7 submodule to latest main"
+          git push
