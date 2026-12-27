@@ -1,0 +1,702 @@
+{
+  "project": {
+    "声乐曲": [
+      {
+        "每分钟拍数": 120,
+        "纯音乐": true,
+        "音符": [
+          {
+            "时长": 1
+          }
+        ]
+      },
+      {
+        "每分钟拍数": 120,
+        "声乐曲音量": 0.6,
+        "声乐曲清擦相对音量": 0.35,
+        "音符": [
+          {
+            "时长": 0.25,
+            "休止符": true
+          },
+          {
+            "时长": 1,
+            "音高": 60,
+            "左侧吐字建立耗时": 0.125,
+            "右侧吐字提前结束": 0.1,
+            "音节发音": {
+              "音符显示": "啊",
+              "原生表音法的音节": "a1"
+            }
+          },
+          {
+            "时长": 0.25,
+            "音高": 61,
+            "连音": true,
+            "右侧过度时长": 0.25
+          }
+        ],
+        "技巧": [
+          {
+            "类型": "amplitude",
+            "开始": 0,
+            "结束": 1,
+            "峰的时间": 0.5,
+            "峰值": 0.5,
+            "峰尖锐": 1,
+            "强度增加": false
+          },
+          {
+            "类型": "echo",
+            "开始": 0,
+            "结束": 0.5,
+            "回音延迟": 0.25,
+            "回音持续": 0.75,
+            "峰值": 0.7,
+            "峰的时间": 0.25,
+            "峰尖锐": 1
+          }
+        ]
+      },
+      {
+        "跟随上一行一起播放": true,
+        "每分钟拍数": 60,
+        "音符": [
+          {
+            "时长": 0.5,
+            "歌词": "x",
+            "音节发音": {
+              "核心元音": "a"
+            }
+          }
+        ]
+      },
+      {
+        "每分钟拍数": 90,
+        "音符": [
+          {
+            "时长": 0.5,
+            "歌词": "啊",
+            "音节发音": {
+              "发音详细参数": {}
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "requests": [
+    {
+      "format": "supercharm-synthesis-request-v1",
+      "sample_rate": 16000,
+      "total_seconds": 0.75,
+      "notes": [
+        {
+          "id": "n1",
+          "lyric": "啊",
+          "midi": 60,
+          "start_seconds": 0.125,
+          "end_seconds": 0.75,
+          "transition_left_seconds": 0.046875,
+          "transition_right_seconds": 0.125,
+          "attack_seconds": 0.0625,
+          "release_seconds": 0.046875,
+          "put_clear_in_previous_note": true,
+          "coda_stage": false,
+          "early_end_seconds": 0.05
+        }
+      ],
+      "pitch_notes": [
+        {
+          "midi": 60,
+          "start_seconds": 0.125,
+          "end_seconds": 0.625,
+          "transition_left_seconds": 0.046875,
+          "transition_right_seconds": 0.046875
+        },
+        {
+          "midi": 61,
+          "start_seconds": 0.625,
+          "end_seconds": 0.75,
+          "transition_left_seconds": 0.046875,
+          "transition_right_seconds": 0.125
+        }
+      ],
+      "voice": {
+        "formant_width": 3,
+        "high_formant_shift": -0.2,
+        "height": 150,
+        "preserve_low_harmonics": false,
+        "first_harmonic_gain": 1,
+        "second_harmonic_gain": 1,
+        "filter_follows_frequency": false
+      },
+      "timbre": {
+        "amplitude": {
+          "min_value": 0,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        },
+        "amplitude_speed": {
+          "min_value": 0,
+          "max_value": 10,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        "amplitude_random": {
+          "min_value": -1,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        },
+        "frequency": {
+          "min_value": -0.15,
+          "max_value": 0.15,
+          "points": [
+            {
+              "harmonic": 1,
+              "min_value": -0.01,
+              "max_value": 0.01
+            }
+          ]
+        },
+        "frequency_speed": {
+          "min_value": 0,
+          "max_value": 10,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        "frequency_random": {
+          "min_value": -1,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      },
+      "timbre_filter": null,
+      "techniques": [
+        {
+          "type": "amplitude",
+          "start": 0,
+          "end": 0.5,
+          "peak": 0.5,
+          "rate": 0,
+          "phase": 0,
+          "sharp": 1,
+          "peak_at": 0.25,
+          "increase": false,
+          "sine_ratio": 0,
+          "strength_increase": false,
+          "rate_gradient": 0,
+          "echo_delay_seconds": 0,
+          "echo_duration_seconds": 0,
+          "echo_start_freq": 0,
+          "echo_end_freq": -1,
+          "echo_shape": 0,
+          "beat_seconds": 0.5
+        },
+        {
+          "type": "echo",
+          "start": 0,
+          "end": 0.25,
+          "peak": 0.7,
+          "rate": 0,
+          "phase": 0,
+          "sharp": 1,
+          "peak_at": 0.125,
+          "increase": false,
+          "sine_ratio": 0,
+          "strength_increase": null,
+          "rate_gradient": 0,
+          "echo_delay_seconds": 0.125,
+          "echo_duration_seconds": 0.375,
+          "echo_start_freq": 0,
+          "echo_end_freq": -1,
+          "echo_shape": 0,
+          "beat_seconds": 0.5
+        }
+      ],
+      "clear_consonant_gain": 0.35,
+      "following_transitions": {},
+      "core_continuations": {
+        "n1": {
+          "from_left": false,
+          "to_right": false
+        }
+      },
+      "baked_stages": {
+        "n1": {
+          "core": [
+            {
+              "start_key": "ä",
+              "end_key": "ä",
+              "type": "voiced_core",
+              "duration": 1000,
+              "continues": false,
+              "to_continue": false,
+              "clear_duration": 0,
+              "pre_voiced_duration": 0,
+              "start_control_time": 0.3,
+              "start_control_freq": -0.1,
+              "end_control_time": -0.3,
+              "end_control_freq": 0.1,
+              "volume_envelope": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "left_dx": 0,
+                  "left_dy": 0,
+                  "right_dx": 0.2,
+                  "right_dy": 0.2
+                },
+                {
+                  "x": 0.5,
+                  "y": 0.3,
+                  "left_dx": -0.2,
+                  "left_dy": 0,
+                  "right_dx": 0.2,
+                  "right_dy": 0
+                },
+                {
+                  "x": 1,
+                  "y": 0,
+                  "left_dx": -0.2,
+                  "left_dy": 0.2,
+                  "right_dx": 0,
+                  "right_dy": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "phoneme_specs": {
+        "n1": [
+          {
+            "sym": "ä",
+            "role": "N",
+            "natural": 0.1,
+            "stretch": 1
+          }
+        ]
+      }
+    },
+    {
+      "format": "supercharm-synthesis-request-v1",
+      "sample_rate": 16000,
+      "total_seconds": 0.5,
+      "notes": [
+        {
+          "id": "n0",
+          "lyric": "x",
+          "midi": 60,
+          "start_seconds": 0,
+          "end_seconds": 0.5,
+          "transition_left_seconds": 0.09375,
+          "transition_right_seconds": 0.09375,
+          "attack_seconds": 0.09375,
+          "release_seconds": 0.09375,
+          "put_clear_in_previous_note": true,
+          "coda_stage": false
+        }
+      ],
+      "voice": {
+        "formant_width": 3,
+        "high_formant_shift": -0.2,
+        "height": 150,
+        "preserve_low_harmonics": false,
+        "first_harmonic_gain": 1,
+        "second_harmonic_gain": 1,
+        "filter_follows_frequency": false
+      },
+      "timbre": {
+        "amplitude": {
+          "min_value": 0,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        },
+        "amplitude_speed": {
+          "min_value": 0,
+          "max_value": 10,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        "amplitude_random": {
+          "min_value": -1,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        },
+        "frequency": {
+          "min_value": -0.15,
+          "max_value": 0.15,
+          "points": [
+            {
+              "harmonic": 1,
+              "min_value": -0.01,
+              "max_value": 0.01
+            }
+          ]
+        },
+        "frequency_speed": {
+          "min_value": 0,
+          "max_value": 10,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        "frequency_random": {
+          "min_value": -1,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      },
+      "timbre_filter": null,
+      "techniques": [],
+      "clear_consonant_gain": 1,
+      "following_transitions": {},
+      "core_continuations": {
+        "n0": {
+          "from_left": true,
+          "to_right": false
+        }
+      },
+      "baked_stages": {
+        "n0": {
+          "core": [
+            {
+              "start_key": "a",
+              "end_key": "a",
+              "type": "voiced_core",
+              "duration": 1000,
+              "continues": true,
+              "to_continue": false,
+              "clear_duration": 0,
+              "pre_voiced_duration": 0,
+              "start_control_time": 0.3,
+              "start_control_freq": -0.1,
+              "end_control_time": -0.3,
+              "end_control_freq": 0.1,
+              "volume_envelope": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "left_dx": 0,
+                  "left_dy": 0,
+                  "right_dx": 0.2,
+                  "right_dy": 0.2
+                },
+                {
+                  "x": 0.5,
+                  "y": 0.3,
+                  "left_dx": -0.2,
+                  "left_dy": 0,
+                  "right_dx": 0.2,
+                  "right_dy": 0
+                },
+                {
+                  "x": 1,
+                  "y": 0,
+                  "left_dx": -0.2,
+                  "left_dy": 0.2,
+                  "right_dx": 0,
+                  "right_dy": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "phoneme_specs": {
+        "n0": [
+          {
+            "sym": "a",
+            "role": "N",
+            "natural": 0.1,
+            "stretch": 1
+          }
+        ]
+      }
+    },
+    {
+      "format": "supercharm-synthesis-request-v1",
+      "sample_rate": 16000,
+      "total_seconds": 0.3333125,
+      "notes": [
+        {
+          "id": "n0",
+          "lyric": "啊",
+          "midi": 60,
+          "start_seconds": 0,
+          "end_seconds": 0.3333333333333333,
+          "transition_left_seconds": 0.0625,
+          "transition_right_seconds": 0.0625,
+          "attack_seconds": 0.0625,
+          "release_seconds": 0.0625,
+          "put_clear_in_previous_note": true,
+          "coda_stage": false
+        }
+      ],
+      "voice": {
+        "formant_width": 3,
+        "high_formant_shift": -0.2,
+        "height": 150,
+        "preserve_low_harmonics": false,
+        "first_harmonic_gain": 1,
+        "second_harmonic_gain": 1,
+        "filter_follows_frequency": false
+      },
+      "timbre": {
+        "amplitude": {
+          "min_value": 0,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        },
+        "amplitude_speed": {
+          "min_value": 0,
+          "max_value": 10,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        "amplitude_random": {
+          "min_value": -1,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        },
+        "frequency": {
+          "min_value": -0.15,
+          "max_value": 0.15,
+          "points": [
+            {
+              "harmonic": 1,
+              "min_value": -0.01,
+              "max_value": 0.01
+            }
+          ]
+        },
+        "frequency_speed": {
+          "min_value": 0,
+          "max_value": 10,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        "frequency_random": {
+          "min_value": -1,
+          "max_value": 1,
+          "points": [
+            {
+              "harmonic": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      },
+      "timbre_filter": null,
+      "techniques": [],
+      "clear_consonant_gain": 1,
+      "following_transitions": {},
+      "core_continuations": {},
+      "baked_stages": {},
+      "phoneme_specs": {
+        "n0": [
+          {
+            "sym": "ä",
+            "role": "N",
+            "natural": 0.1,
+            "stretch": 1
+          }
+        ]
+      }
+    }
+  ],
+  "row_lanes": [
+    {
+      "row_index": 1,
+      "request_index": 0,
+      "start_sample": 8000,
+      "start_seconds": 0.5,
+      "row_samples": 12000,
+      "volume": 0.6,
+      "techniques": [
+        {
+          "type": "amplitude",
+          "start": 0,
+          "end": 0.5,
+          "peak": 0.5,
+          "rate": 0,
+          "phase": 0,
+          "sharp": 1,
+          "peak_at": 0.25,
+          "increase": false,
+          "sine_ratio": 0,
+          "strength_increase": false,
+          "rate_gradient": 0,
+          "echo_delay_seconds": 0,
+          "echo_duration_seconds": 0,
+          "echo_start_freq": 0,
+          "echo_end_freq": -1,
+          "echo_shape": 0,
+          "beat_seconds": 0.5
+        },
+        {
+          "type": "echo",
+          "start": 0,
+          "end": 0.25,
+          "peak": 0.7,
+          "rate": 0,
+          "phase": 0,
+          "sharp": 1,
+          "peak_at": 0.125,
+          "increase": false,
+          "sine_ratio": 0,
+          "strength_increase": null,
+          "rate_gradient": 0,
+          "echo_delay_seconds": 0.125,
+          "echo_duration_seconds": 0.375,
+          "echo_start_freq": 0,
+          "echo_end_freq": -1,
+          "echo_shape": 0,
+          "beat_seconds": 0.5
+        }
+      ]
+    },
+    {
+      "row_index": 2,
+      "request_index": 1,
+      "start_sample": 8000,
+      "start_seconds": 0.5,
+      "row_samples": 8000,
+      "volume": 0.84,
+      "techniques": []
+    },
+    {
+      "row_index": 3,
+      "request_index": 2,
+      "start_sample": 20000,
+      "start_seconds": 1.25,
+      "row_samples": 5333,
+      "volume": 0.84,
+      "techniques": []
+    }
+  ],
+  "total_samples": 25333,
+  "warnings": [
+    "row 1: no tone, using fallback timbre",
+    "row 2: no tone, using fallback timbre",
+    "row 3: no tone, using fallback timbre"
+  ],
+  "impulses": [
+    [
+      [
+        2000,
+        30000
+      ],
+      [
+        4000,
+        32767
+      ],
+      [
+        6000,
+        -20000
+      ]
+    ],
+    [
+      [
+        2000,
+        28000
+      ],
+      [
+        4000,
+        -32768
+      ]
+    ],
+    [
+      [
+        0,
+        12345
+      ]
+    ]
+  ],
+  "mixed": [
+    [
+      10000,
+      32722
+    ],
+    [
+      12000,
+      -10607
+    ],
+    [
+      14000,
+      -4274
+    ],
+    [
+      16000,
+      2362
+    ],
+    [
+      20000,
+      10369
+    ]
+  ]
+}

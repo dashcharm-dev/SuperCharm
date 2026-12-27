@@ -6,18 +6,21 @@ needed by regression tests into supercharm-synthesis-request-v1 requests.
 
 from __future__ import annotations
 
+import base64
 import gzip
-import hashlib
+import io
 import json
 import math
+import re
+import struct
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 SAMPLE_RATE = 16000
 DEFAULT_BPM = 120.0
-DEFAULT_EDGE_SECONDS = 0.09375
-FALLBACK_TIMBRE_KEY = "__fallback_timbre__"
+DEFAULT_EDGE_BEATS = 0.09375
 FRONTEND_FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "frontend"
 
 # Fallback phoneme symbols not present in the voicebank G2P tables
@@ -170,12 +173,19 @@ def _frontend_data() -> dict[str, Any]:
             encoding="utf-8",
         ) as handle:
             lexicon = json.load(handle)
+        with gzip.open(
+            FRONTEND_FIXTURES_DIR / "mandarin-stage-templates.json.gz",
+            "rt",
+            encoding="utf-8",
+        ) as handle:
+            templates = json.load(handle)["templates"]
         alphabet = list(g2p.get("symbolNatural", {}).keys())
         for symbol in IPA_EXTRA_SYMBOLS:
             if symbol not in alphabet:
                 alphabet.append(symbol)
         alphabet = sorted(alphabet, key=len, reverse=True)
         _FRONTEND_DATA = {
+            "templates": templates,
             "g2p": g2p,
             "lexicon": lexicon,
             "symbol_natural": g2p.get("symbolNatural", {}),
@@ -289,6 +299,7 @@ class ProjectPlan:
     total_samples: int
     requests: list[dict[str, Any]]
     warnings: list[str]
+    row_lanes: list[dict[str, Any]]
 
 
 def _number(value: Any, default: float = 0.0) -> float:
@@ -301,23 +312,6 @@ def _number(value: Any, default: float = 0.0) -> float:
 
 def _truthy(value: Any) -> bool:
     return value is True
-
-
-def _tone_signature(tone: dict[str, Any]) -> str:
-    payload = {
-        "名称": tone.get("名称"),
-        "身高": tone.get("身高"),
-        "共振峰宽度": tone.get("共振峰宽度"),
-        "高阶共振峰频谱位置": tone.get("高阶共振峰频谱位置"),
-        "保留低倍频": tone.get("保留低倍频"),
-        "第一倍频振幅": tone.get("第一倍频振幅"),
-        "第二倍频振幅": tone.get("第二倍频振幅"),
-        "滤波跟随频率": tone.get("滤波跟随频率"),
-        "滤波": tone.get("滤波"),
-        "音色": tone.get("音色"),
-    }
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _resolve_tone(
@@ -383,6 +377,143 @@ def _eval_filter(filter_json: dict[str, Any], x: float) -> float:
         if _number(point.get("m开始x")) <= x <= _number(point.get("m结束x")):
             total += _eval_filter_point(point, x)
     return total
+
+
+def _harmonics(curve: Any, lower: int = -1) -> list[float]:
+    if not isinstance(curve, dict):
+        return [0.0] * 50
+    return [max(lower, min(1.0, _eval_filter(curve, i))) for i in range(1, 51)]
+
+
+def _thickness(data: dict[str, Any]) -> list[float]:
+    if data.get("厚度方式") == "不同频段厚度不同":
+        return _harmonics(data.get("不同频段厚度"))
+    return [max(-1.0, min(1.0, _number(data.get("全频段厚度"))))] * 50
+
+
+class _SpectrumReader(io.BytesIO):
+    """Legacy lengths are big-endian, spectrum values little-endian."""
+
+    def take(self, size: int) -> bytes:
+        if size > len(self.getbuffer()) - self.tell():
+            raise ValueError("truncated spectrum field")
+        return self.read(size)
+
+    def count(self, limit: int) -> int:
+        n = int.from_bytes(self.take(4), "big")
+        if n > limit:
+            raise ValueError("invalid spectrum count")
+        return n
+
+    def text(self) -> str:
+        return "".join(chr(self.count(65535)) for _ in range(self.count(500000)))
+
+    def number(self) -> float:
+        (value,) = struct.unpack("<d", self.take(8))
+        if not math.isfinite(value):
+            raise ValueError("non-finite spectrum value")
+        return value
+
+
+def _spectrum(raw: dict[str, Any]) -> dict[str, Any]:
+    encoded = raw.get("数据")
+    if not isinstance(encoded, str) or len(encoded) > 8000000:
+        raise ValueError("invalid thickness data")
+    stream = _SpectrumReader(base64.b64decode(encoded))
+    fields = {}
+    while stream.tell() < len(stream.getbuffer()):
+        name = stream.text()
+        fields[name] = _SpectrumReader(stream.take(stream.count(8000000)))
+    mode = fields["厚度方式"].text()
+    curve = json.loads(fields["不同频段厚度"].text())
+    if mode not in ("全频段厚度同一", "不同频段厚度不同") or not isinstance(
+        curve.get("控制点数组"), list
+    ):
+        raise ValueError("invalid thickness controls")
+    amount = _thickness(
+        {
+            "厚度方式": mode,
+            "全频段厚度": fields["全频段厚度"].number(),
+            "不同频段厚度": curve,
+        }
+    )
+    voice = fields["没有滤波的声带音"]
+    if voice.text() != "没有滤波的声带音_贝塞尔":
+        raise ValueError("unsupported spectrum format")
+    voice.text()
+    voice.number()
+    rate = voice.count(192000)
+    hz = voice.number()
+    size = voice.count(20000)
+    voice.take(size * 8)
+    bins = [[voice.number(), voice.number()] for _ in range(voice.count(size // 2))]
+    knots = []
+    peaks = []
+    for _ in range(voice.count(256)):
+        frequency, magnitude, count = voice.number(), voice.number(), voice.count(4096)
+        peaks.append([frequency, magnitude, count])
+        if count < 3:
+            # Sparse peaks can contain undefined Bezier handles.
+            voice.take(count * 48)
+        else:
+            knots.extend([voice.number() for _ in range(6)] for _ in range(count))
+    if voice.read(1) or rate != SAMPLE_RATE or len(peaks) < 4 or not bins:
+        raise ValueError("invalid recorded spectrum")
+    spectrum = {"reference_hz": hz, "frame_size": size, "bins": bins, "peaks": peaks}
+    if knots:
+        spectrum["knots"] = knots
+    return {"sample_rate": rate, "thickness": amount, "spectrum": spectrum}
+
+
+def _capture(raw: dict[str, Any]) -> dict[str, Any]:
+    """Decode native-rate PCM WAV fixtures without requiring browser codecs."""
+    bands = raw.get("N倍频数组")
+    if not bands:
+        raise ValueError("missing harmonic markers")
+    rate = raw.get("采样频率") or SAMPLE_RATE
+    with wave.open(io.BytesIO(base64.b64decode(raw["原始数据"])), "rb") as audio:
+        if audio.getframerate() != rate or audio.getsampwidth() != 2:
+            raise ValueError(
+                "capture fixture requires 16-bit PCM WAV at the project sample rate"
+            )
+        start = min(b["开始采样点索引"] for b in bands)
+        end = max(b["结束采样点索引"] for b in bands)
+        if start < 0 or end >= audio.getnframes():
+            raise ValueError("capture marker outside audio")
+        audio.setpos(start)
+        frames = audio.readframes(end - start + 1)
+        stride = 2 * audio.getnchannels()
+        samples = [
+            struct.unpack_from("<h", frames, i)[0] / 32768
+            for i in range(0, len(frames), stride)
+        ]
+    regions = []
+    for b in bands:
+        enabled = b["倍频有效"]
+        if (
+            len(enabled) != 50
+            or not all(isinstance(flag, bool) for flag in enabled)
+            or not 1 <= b["当前倍数"] <= 50
+            or b["结束采样点索引"] <= b["开始采样点索引"]
+        ):
+            raise ValueError("invalid harmonic markers")
+        regions.append(
+            {
+                "start": b["开始采样点索引"] - start,
+                "end": b["结束采样点索引"] - start,
+                "start_hz": b["开始频率"],
+                "end_hz": b["结束频率"],
+                "multiplier": b["当前倍数"],
+                "enabled": enabled,
+            }
+        )
+    return {
+        "sample_rate": rate,
+        "samples": samples,
+        "regions": regions,
+        "thickness": _thickness(raw),
+        "shaping": _harmonics(raw.get("整形"), 0),
+    }
 
 
 def _timbre_filter(tone: dict[str, Any]) -> Any:
@@ -502,9 +633,69 @@ def _baked_segment(segment: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _template_stages(lyric, syllable, data):
+    entry = data["lexicon"].get(lyric)
+    for name in (syllable.get("原生表音法的音节"), entry[0] if entry else None):
+        if not isinstance(name, str):
+            continue
+        key = re.sub("[0-9]", "", name.strip()).replace("v", "ü")
+        template = data["templates"].get(key)
+        if template and template["stages"]:
+            return [_template_segment(stage) for stage in template["stages"]]
+    key = str(syllable.get("核心元音") or "").replace("𓍱", "") or "a"
+    return [
+        _template_segment(
+            {
+                "startKey": key,
+                "endKey": key,
+                "stageType": "普通声带音",
+                "geo": 1000,
+                "cfl": True,
+                "sct": 0.3,
+                "scf": -0.1,
+                "ect": -0.3,
+                "ecf": 0.1,
+                "vol": [
+                    {"X": 0, "Y": 0, "RightDx": 0.2, "RightDy": 0.2},
+                    {"X": 0.5, "Y": 0.3, "LeftDx": -0.2, "RightDx": 0.2},
+                    {"X": 1, "Y": 0, "LeftDx": -0.2, "LeftDy": 0.2},
+                ],
+            }
+        )
+    ]
+
+
+def _template_segment(stage):
+    result = {
+        "start_key": stage.get("startKey") or "",
+        "end_key": stage.get("endKey") or "",
+        "type": _stage_type_name(stage["stageType"]),
+        "continues": _truthy(stage.get("cfl")),
+        "to_continue": _truthy(stage.get("ctr")),
+        "duration": _number(stage.get("geo")),
+        "clear_duration": _number(stage.get("cfGeo")),
+        "pre_voiced_duration": _number(stage.get("preVoicedGeo")),
+        "start_control_time": _number(stage.get("sct")),
+        "start_control_freq": _number(stage.get("scf")),
+        "end_control_time": _number(stage.get("ect")),
+        "end_control_freq": _number(stage.get("ecf")),
+    }
+    if stage.get("vol"):
+        result["volume_envelope"] = [
+            {
+                key: _number(anchor.get(field))
+                for key, field in zip(
+                    ("x", "y", "left_dx", "left_dy", "right_dx", "right_dy"),
+                    ("X", "Y", "LeftDx", "LeftDy", "RightDx", "RightDy"),
+                    strict=True,
+                )
+            }
+            for anchor in stage["vol"]
+        ]
+    return result
+
+
 def _row_notes(
-    row_index: int,
-    row_start_seconds: float,
     row: dict[str, Any],
     beat_seconds: float,
 ) -> tuple[
@@ -513,25 +704,57 @@ def _row_notes(
     dict[str, Any],
     dict[str, Any],
     dict[str, Any],
+    list[dict[str, Any]] | None,
 ]:
     notes_out: list[dict[str, Any]] = []
     following: dict[str, Any] = {}
     core_continuations: dict[str, Any] = {}
     baked_stages: dict[str, Any] = {}
     phoneme_specs: dict[str, Any] = {}
+    pitch_notes = []
+    has_ties = False
     notes = row.get("音符")
     if not isinstance(notes, list):
-        return notes_out, following, core_continuations, baked_stages, phoneme_specs
+        return (
+            notes_out,
+            following,
+            core_continuations,
+            baked_stages,
+            phoneme_specs,
+            None,
+        )
     frontend_data = _frontend_data()
-    put_clear = _truthy(row.get("当前音节开始的清擦音放在前面的音节"))
+    put_clear = row.get("当前音节开始的清擦音放在前面的音节") is not False
     cursor = 0.0
     for note_index, note in enumerate(notes):
         if not isinstance(note, dict):
             continue
         duration_beats = max(0.0, _number(note.get("时长")))
         duration_seconds = duration_beats * beat_seconds
-        start_seconds = row_start_seconds + cursor
+        start_seconds = cursor
         cursor += duration_seconds
+        pitch = {
+            "midi": _number(note.get("音高"), 60.0),
+            "start_seconds": start_seconds,
+            "end_seconds": cursor,
+            "transition_left_seconds": max(
+                0, _number(note.get("左侧过度时长"), DEFAULT_EDGE_BEATS)
+            )
+            * beat_seconds,
+            "transition_right_seconds": max(
+                0, _number(note.get("右侧过度时长"), DEFAULT_EDGE_BEATS)
+            )
+            * beat_seconds,
+        }
+        if _truthy(note.get("连音")):
+            has_ties = True
+            if notes_out and duration_seconds > 0:
+                notes_out[-1]["end_seconds"] = cursor
+                notes_out[-1]["transition_right_seconds"] = pitch[
+                    "transition_right_seconds"
+                ]
+                pitch_notes.append(pitch)
+            continue
         syllable = note.get("音节发音")
         if not isinstance(syllable, dict):
             syllable = {}
@@ -539,27 +762,28 @@ def _row_notes(
         lyric = _note_lyric(note, syllable)
         if is_rest or not lyric or duration_seconds <= 0.0:
             continue
-        note_id = f"r{row_index}_n{note_index}"
+        note_id = f"n{note_index}"
+        pitch_notes.append(pitch)
         parsed_note: dict[str, Any] = {
             "id": note_id,
             "lyric": lyric,
-            "midi": _number(note.get("音高"), 60.0),
-            "start_seconds": start_seconds,
-            "end_seconds": start_seconds + duration_seconds,
-            "transition_left_seconds": max(0.0, _number(note.get("左侧过度时长"))),
-            "transition_right_seconds": max(0.0, _number(note.get("右侧过度时长"))),
+            **pitch,
             "attack_seconds": max(
                 0.0,
-                _number(note.get("左侧吐字建立耗时"), DEFAULT_EDGE_SECONDS),
-            ),
+                _number(note.get("左侧吐字建立耗时"), DEFAULT_EDGE_BEATS),
+            )
+            * beat_seconds,
             "release_seconds": max(
                 0.0,
-                _number(note.get("右侧吐字消失耗时"), DEFAULT_EDGE_SECONDS),
-            ),
+                _number(note.get("右侧吐字消失耗时"), DEFAULT_EDGE_BEATS),
+            )
+            * beat_seconds,
             "put_clear_in_previous_note": put_clear,
             "coda_stage": bool(str(syllable.get("右核心辅音") or "")),
         }
-        early_end_seconds = max(0.0, _number(note.get("右侧吐字提前结束")))
+        early_end_seconds = (
+            max(0.0, _number(note.get("右侧吐字提前结束"))) * beat_seconds
+        )
         if early_end_seconds > 0.0:
             parsed_note["early_end_seconds"] = early_end_seconds
         notes_out.append(parsed_note)
@@ -608,18 +832,27 @@ def _row_notes(
                     "start_key": str(transition.get("开始音标") or ""),
                     "end_key": str(transition.get("结束音标") or ""),
                 }
+        else:
+            stages = _template_stages(lyric, syllable, frontend_data)
+            baked_stages[note_id] = {"core": stages}
+            stage = next(
+                (item for item in stages if item["type"] == "voiced_core"), stages[0]
+            )
+            core_continuations[note_id] = {
+                "from_left": stage["continues"],
+                "to_right": stage["to_continue"],
+            }
     return (
         notes_out,
         following,
         core_continuations,
         baked_stages,
         phoneme_specs,
+        pitch_notes if has_ties else None,
     )
 
 
-def _row_techniques(
-    row_start_seconds: float, row: dict[str, Any], beat_seconds: float
-) -> list[dict[str, Any]]:
+def _row_techniques(row: dict[str, Any], beat_seconds: float) -> list[dict[str, Any]]:
     techniques_out: list[dict[str, Any]] = []
     techniques = row.get("技巧")
     if not isinstance(techniques, list):
@@ -630,23 +863,32 @@ def _row_techniques(
         kind = str(technique.get("类型") or "")
         if not kind:
             continue
-        increase = technique.get("频率增加")
-        if increase is None:
-            increase = technique.get("强度增加")
+        strength = technique.get("强度增加")
         peak_seconds = technique.get("峰的时间")
         if peak_seconds is None:
             peak_seconds = technique.get("开始")
         techniques_out.append(
             {
                 "type": kind,
-                "start": row_start_seconds + _number(technique.get("开始")),
-                "end": row_start_seconds + _number(technique.get("结束")),
+                "start": beat_seconds * _number(technique.get("开始")),
+                "end": beat_seconds * _number(technique.get("结束")),
                 "peak": _number(technique.get("峰值")),
                 "rate": _number(technique.get("颤音速度")),
                 "phase": _number(technique.get("颤音相位")),
                 "sharp": _number(technique.get("峰尖锐")),
-                "peak_at": row_start_seconds + _number(peak_seconds),
-                "increase": _truthy(increase),
+                "peak_at": beat_seconds * _number(peak_seconds),
+                "increase": _truthy(technique.get("频率增加")),
+                "strength_increase": None if strength is None else _truthy(strength),
+                "rate_gradient": _number(technique.get("颤音速度渐变")),
+                "echo_delay_seconds": _number(technique.get("回音延迟")) * beat_seconds,
+                "echo_duration_seconds": _number(technique.get("回音持续"))
+                * beat_seconds,
+                "echo_start_freq": _number(technique.get("回音开始频率")),
+                "echo_end_freq": -1
+                if technique.get("回音结束频率") is None
+                else _number(technique.get("回音结束频率")),
+                "echo_shape": _number(technique.get("回音形状")),
+                "beat_seconds": beat_seconds,
                 "sine_ratio": max(
                     0.0, min(1.0, _number(technique.get("颤音正弦比例")))
                 ),
@@ -730,7 +972,7 @@ def interpret_project(
             for note in notes
             if isinstance(note, dict)
         )
-        row_samples = round(total_beats * beat_seconds * SAMPLE_RATE)
+        row_samples = math.floor(total_beats * beat_seconds * SAMPLE_RATE + 0.5)
         follow = _truthy(row.get("跟随上一行一起播放"))
         if follow:
             start_samples = base_start_samples
@@ -745,106 +987,83 @@ def interpret_project(
                 "beat_seconds": beat_seconds,
                 "row_samples": row_samples,
                 "start_samples": start_samples,
-                "follow": follow,
             }
         )
     total_samples = cursor_samples
     if total_samples <= 0:
         total_samples = 16000
-    if total_samples_limit is not None and total_samples_limit > 0:
-        total_samples = min(total_samples, total_samples_limit)
-    total_seconds = total_samples / float(SAMPLE_RATE)
-    lanes: list[dict[str, Any]] = []
+    requests = []
+    lanes = []
+    recordings = {}
     for info in row_infos:
         row = info["row"]
         if _truthy(row.get("纯音乐")):
             continue
         tone = _resolve_tone(project, row)
+        recording = None
         if tone is None:
             warnings.append(f"row {info['index']}: no tone, using fallback timbre")
             timbre, voice = _fallback_timbre()
-            signature = FALLBACK_TIMBRE_KEY
-            tone_name = ""
+        elif tone.get("类型") in ("厚度", "攫取"):
+            if id(tone) not in recordings:
+                decode = _spectrum if tone["类型"] == "厚度" else _capture
+                recordings[id(tone)] = decode(tone["音色"])
+            recording = recordings[id(tone)]
+            voice = _voice_params(tone)
+        elif not isinstance(tone.get("音色"), dict):
+            name = json.dumps(tone.get("名称") or "", ensure_ascii=False)
+            warnings.append(
+                f"row {info['index']}: tone {name} has no 音色 curves, using fallback"
+            )
+            timbre, voice = _fallback_timbre()
         else:
-            raw_timbre = tone.get("音色")
-            if not isinstance(raw_timbre, dict):
-                warnings.append(
-                    f"row {info['index']}: tone {tone.get('名称')!r} has no 音色 curves, using fallback"
-                )
-                timbre, voice = _fallback_timbre()
-                signature = FALLBACK_TIMBRE_KEY
-                tone_name = str(tone.get("名称") or "")
-            else:
-                timbre = _convert_timbre_curves(raw_timbre)
-                voice = _voice_params(tone)
-                signature = _tone_signature(tone)
-                tone_name = str(tone.get("名称") or "")
-        start_seconds = info["start_samples"] / float(SAMPLE_RATE)
-        (
-            row_notes,
-            following,
-            core,
-            baked_stages,
-            phoneme_specs,
-        ) = _row_notes(info["index"], start_seconds, row, info["beat_seconds"])
-        if not row_notes:
+            timbre = _convert_timbre_curves(tone["音色"])
+            voice = _voice_params(tone)
+        notes, following, core, baked, specs, pitch = _row_notes(
+            row, info["beat_seconds"]
+        )
+        if not notes:
             continue
-        techniques = _row_techniques(start_seconds, row, info["beat_seconds"])
-        row_end_seconds = start_seconds + info["row_samples"] / float(SAMPLE_RATE)
-        lane = None
-        for candidate in lanes:
-            if (
-                candidate["signature"] == signature
-                and start_seconds >= candidate["end_seconds"] - 1e-9
-            ):
-                lane = candidate
-                break
-        if lane is None:
-            lane = {
-                "signature": signature,
-                "tone_name": tone_name,
-                "voice": voice,
-                "timbre": timbre,
-                "timbre_filter": _timbre_filter(tone) if tone is not None else None,
-                "notes": [],
-                "techniques": [],
-                "following_transitions": {},
-                "core_continuations": {},
-                "baked_stages": {},
-                "phoneme_specs": {},
-                "end_seconds": row_end_seconds,
+        techniques = _row_techniques(row, info["beat_seconds"])
+        lanes.append(
+            {
+                "row_index": info["index"],
+                "request_index": len(requests),
+                "start_sample": info["start_samples"],
+                "start_seconds": info["start_samples"] / SAMPLE_RATE,
+                "row_samples": info["row_samples"],
+                "volume": max(0, _number(row.get("声乐曲音量"), 0.84)),
+                "techniques": techniques,
             }
-            lanes.append(lane)
-        lane["notes"].extend(row_notes)
-        lane["techniques"].extend(techniques)
-        lane["following_transitions"].update(following)
-        lane["core_continuations"].update(core)
-        lane["baked_stages"].update(baked_stages)
-        lane["phoneme_specs"].update(phoneme_specs)
-        lane["end_seconds"] = max(lane["end_seconds"], row_end_seconds)
-    requests: list[dict[str, Any]] = []
-    for lane in lanes:
-        notes_sorted = sorted(lane["notes"], key=lambda note: note["start_seconds"])
+        )
         requests.append(
             {
                 "format": "supercharm-synthesis-request-v1",
                 "sample_rate": SAMPLE_RATE,
-                "total_seconds": total_seconds,
-                "notes": notes_sorted,
-                "voice": lane["voice"],
-                "timbre": lane["timbre"],
-                "timbre_filter": lane["timbre_filter"],
-                "techniques": lane["techniques"],
-                "clear_consonant_gain": 1.0,
-                "following_transitions": lane["following_transitions"],
-                "core_continuations": lane["core_continuations"],
-                "baked_stages": lane["baked_stages"],
-                "phoneme_specs": lane["phoneme_specs"],
+                "total_seconds": info["row_samples"] / SAMPLE_RATE,
+                "notes": notes,
+                **({"pitch_notes": pitch} if pitch is not None else {}),
+                "voice": voice,
+                **(
+                    {"recorded_timbre": recording}
+                    if recording is not None
+                    else {"timbre": timbre}
+                ),
+                "timbre_filter": _timbre_filter(tone) if tone is not None else None,
+                "techniques": techniques,
+                "clear_consonant_gain": max(
+                    0, _number(row.get("声乐曲清擦相对音量"), 1)
+                ),
+                "following_transitions": following,
+                "core_continuations": core,
+                "baked_stages": baked,
+                "phoneme_specs": specs,
             }
         )
-    return ProjectPlan(
-        source=project_path,
-        total_samples=total_samples,
-        requests=requests,
-        warnings=warnings,
-    )
+    # Follow rows may outlast their lead. The editor extends the mixed buffer
+    # without moving the start of the next independent row.
+    for lane in lanes:
+        total_samples = max(total_samples, lane["start_sample"] + lane["row_samples"])
+    if total_samples_limit is not None and total_samples_limit > 0:
+        total_samples = min(total_samples, total_samples_limit)
+    return ProjectPlan(project_path, total_samples, requests, warnings, lanes)

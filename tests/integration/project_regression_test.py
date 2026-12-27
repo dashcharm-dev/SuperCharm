@@ -7,6 +7,7 @@ import array
 import concurrent.futures
 import io
 import json
+import math
 import os
 import shutil
 import socket
@@ -225,22 +226,76 @@ def wav_bytes_from_samples(samples: list[int] | array.array) -> bytes:
     return buffer.getvalue()
 
 
-def mix_tracks(tracks: list[bytes], total_samples: int) -> bytes:
-    if not tracks:
-        return wav_bytes_from_samples(array.array("h", [0]) * total_samples)
-    mixed = array.array("i", [0]) * total_samples
-    for track in tracks:
+def _curve(effect: dict[str, Any], seconds: float) -> float:
+    start, peak, end = effect["start"], effect["peak_at"], effect["end"]
+    if not start < seconds < end:
+        return 0.0
+    span = peak - start if seconds <= peak else end - peak
+    if abs(span) < 1e-12:
+        return 0.0
+    angle = math.pi * (seconds - peak) / span
+    return ((1 + math.cos(angle)) / 2) ** effect["sharp"] * effect["peak"]
+
+
+def _sample(seconds: float) -> int:
+    return math.floor(seconds * SAMPLE_RATE + 0.5)
+
+
+def _process_row(samples, lane):
+    # Match exportChain.ts: amplitude first, then independent echo taps from
+    # the same post-envelope source. Echo tails stop at the row boundary.
+    source = array.array("d", (x / 32767 * lane["volume"] for x in samples))
+    for effect in lane["techniques"]:
+        if effect["type"] != "amplitude":
+            continue
+        direction = -1 if effect["strength_increase"] is False else 1
+        first = max(0, _sample(effect["start"]))
+        stop = min(len(source), _sample(effect["end"]) + 1)
+        for i in range(first, stop):
+            source[i] *= 1 + direction * _curve(effect, i / SAMPLE_RATE)
+    out = source[:]
+    for effect in lane["techniques"]:
+        if effect["type"] != "echo":
+            continue
+        seconds = effect["echo_delay_seconds"]
+        delay = _sample(seconds)
+        if delay <= 0:
+            continue
+        taps = math.floor(effect["echo_duration_seconds"] / seconds + 0.5)
+        first = max(0, _sample(effect["start"]))
+        stop = min(len(source), _sample(effect["end"]) + 1)
+        for i in range(first, stop):
+            value = source[i] * _curve(effect, i / SAMPLE_RATE)
+            for tap in range(1, taps + 1):
+                target = i + tap * delay
+                if target >= len(out):
+                    break
+                out[target] += value * (1 - tap / (taps + 1))
+    return out
+
+
+def _pcm16(value: float) -> int:
+    knee = 0.95
+    if abs(value) > knee:
+        width = 1 - knee
+        value = math.copysign(1 - width * math.exp(-(abs(value) - knee) / width), value)
+    return int(value * 32767)
+
+
+def mix_tracks(tracks: list[bytes], plan: ProjectPlan) -> bytes:
+    mixed = array.array("d", [0]) * plan.total_samples
+    for lane, track in zip(plan.row_lanes, tracks, strict=True):
         samples = read_wav_samples(track)
-        if len(samples) != total_samples:
+        if len(samples) != lane["row_samples"]:
             raise RuntimeError(
-                f"track sample count mismatch: got {len(samples)}, expected {total_samples}"
+                f"{plan.source} row {lane['row_index']}: got {len(samples)} samples, expected {lane['row_samples']}"
             )
-        if len(tracks) == 1:
-            return wav_bytes_from_samples(samples)
-        for index, value in enumerate(samples):
-            mixed[index] += value
-    clamped = array.array("h", (max(-32768, min(32767, value)) for value in mixed))
-    return wav_bytes_from_samples(clamped)
+        start = lane["start_sample"]
+        if start >= len(mixed):
+            continue
+        for i, value in enumerate(_process_row(samples[: len(mixed) - start], lane)):
+            mixed[start + i] += value
+    return wav_bytes_from_samples(array.array("h", map(_pcm16, mixed)))
 
 
 def render_request(
@@ -445,22 +500,9 @@ def main() -> int:
         print(f"no .dsc projects found under {projects_dir}", file=sys.stderr)
         return 1
 
-    plans: list[ProjectPlan] = []
-    for project in projects:
-        try:
-            plan = interpret_project(
-                project,
-                args.max_samples if args.max_samples > 0 else None,
-            )
-        except Exception as error:
-            raise RuntimeError(f"failed to interpret {project}: {error}") from error
-        for warning in plan.warnings:
-            print(f"warning: {project.name}: {warning}")
-        plans.append(plan)
-
     print(f"devices: {', '.join(devices)}")
     print(f"paths: {', '.join(paths)}")
-    print(f"projects: {len(plans)}")
+    print(f"projects: {len(projects)}")
     if args.shard_count > 1:
         print(f"shard: {args.shard_index + 1}/{args.shard_count}")
     daemons: dict[str, tuple[int, subprocess.Popen[bytes]]] = {}
@@ -483,8 +525,22 @@ def main() -> int:
             device: {path_name: 0.0 for path_name in paths} for device in devices
         }
         completed = 0
-        for batch_start in range(0, len(plans), batch_size):
-            batch = plans[batch_start : batch_start + batch_size]
+        for batch_start in range(0, len(projects), batch_size):
+            batch: list[ProjectPlan] = []
+            for project in projects[batch_start : batch_start + batch_size]:
+                try:
+                    plan = interpret_project(
+                        project,
+                        args.max_samples if args.max_samples > 0 else None,
+                    )
+                except Exception as error:
+                    raise RuntimeError(
+                        f"failed to interpret {project}: {error}"
+                    ) from error
+                for warning in plan.warnings:
+                    print(f"warning: {project.name}: {warning}")
+                batch.append(plan)
+
             expected: list[bytes | None] = [None] * len(batch)
             expected_labels: list[str] = [""] * len(batch)
             for device in devices:
@@ -506,13 +562,7 @@ def main() -> int:
                         tracks = [
                             results[(plan_index, i)] for i in range(len(plan.requests))
                         ]
-                        for track_index, track in enumerate(tracks):
-                            if len(read_wav_samples(track)) != plan.total_samples:
-                                raise RuntimeError(
-                                    f"backend WAV length mismatch for {plan.source} via "
-                                    f"{device}/{path_name} request {track_index}"
-                                )
-                        rendered = mix_tracks(tracks, plan.total_samples)
+                        rendered = mix_tracks(tracks, plan)
                         if expected[plan_index] is None:
                             expected[plan_index] = rendered
                             expected_labels[plan_index] = f"{device}/{path_name}"
@@ -531,7 +581,7 @@ def main() -> int:
             for plan in batch:
                 completed += 1
                 print(
-                    f"[{completed}/{len(plans)}] "
+                    f"[{completed}/{len(projects)}] "
                     f"{plan.source.relative_to(projects_dir)} "
                     f"requests={len(plan.requests)} samples={plan.total_samples}",
                     flush=True,
@@ -555,7 +605,7 @@ def main() -> int:
                     for path_name in paths
                 )
                 print(f"path timings ({device}): {summary}")
-        print(f"project regression passed ({len(plans)} projects)")
+        print(f"project regression passed ({len(projects)} projects)")
         return 0
     finally:
         for _, process in daemons.values():
