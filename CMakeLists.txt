@@ -235,6 +235,11 @@ if(SUPERCHARM_BUILD_TESTS)
         "$<TARGET_FILE:SuperCharm>")
     set_tests_properties(daemon_integration_test PROPERTIES TIMEOUT 60)
     add_test(
+      NAME dsc_parity_test
+      COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/dsc_parity_test.py"
+    )
+    add_test(
       NAME dsc_project_smoke_test
       COMMAND
         "${Python3_EXECUTABLE}"

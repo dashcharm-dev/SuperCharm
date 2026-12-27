@@ -11,19 +11,23 @@ backend entry points.
   (`卖房歌/`, `大平层/`, `美女诗仪TN是史上最美的/`, `还房贷/`).
 - `tests/fixtures/voicebank/`: backend voicebank fixture (`tts-foundation-v1`
   and the unfiltered clear-fricative source) used by integration tests.
-- `tests/fixtures/frontend/`: frontend-side G2P and lexicon fixture data used
-  only by the test interpreter to build `phoneme_specs`.
+- `tests/fixtures/frontend/`: frozen editor G2P, lexicon and stage-template
+  fixtures, plus a request and PCM reference. No frontend checkout or Node.js
+  runtime is needed.
 - `tests/integration/dsc_interpreter.py`: test-only `.dsc` to standard-request
   converter. It handles:
-  - the `.dsc` timeline and dual-singing rows (`跟随上一行一起播放`), splitting
-    overlapping rows into separate lanes that the test runner mixes afterward;
+  - the `.dsc` timeline and dual-singing rows (`跟随上一行一起播放`), with one
+    local-time request per singing row. Row offsets, volume, amplitude, echo
+    and soft limiting are applied when mixing the returned PCM;
   - instrumental rows (`纯音乐`), which are kept silent while preserving their
     timeline duration;
   - baked phoneme stages (`核心发音小段数组`) and per-note phoneme specs
     (lexicon/G2P first, per-note pronunciation fields as fallback), so English
     lyrics and voicebank-missing syllables still synthesize without being
     skipped;
-  - timbre curves, timbre filters, techniques, and the follow-up transition
+  - ties with separate pitch notes, beat-to-second conversion, timbre curves,
+    thickness spectra, native-rate 16-bit PCM WAV captures (first channel),
+    timbre filters, techniques, and the follow-up transition
     segments (`后面的音节过度发音小段`).
 - `tests/integration/daemon_integration_test.py`: resampler paths (one-shot
   `--resampler`, bare UTAU/OpenUtau positional invocation, HTTP daemon,
@@ -74,8 +78,22 @@ python tests/integration/project_regression_test.py \
   remain; the full render test uses it.
 - `--paths cli,http,client` checks all synthesis entry points against each
   other. Use `--match` or `--limit` for a smaller subset.
-- `--max-samples N` truncates each rendered project for quick checks; omit it
-  for full-length WAV files.
+- `--max-samples N` limits the mixed WAV to its first N samples. All vocal
+  requests retain their actual row lengths, even after a long instrumental
+  intro. Omit this option to keep the full vocal mix.
+
+## Checking the editor reference
+
+Run `python tests/integration/dsc_parity_test.py` for a standalone check.
+The fixed reference in `tests/fixtures/frontend/row-plan.json` was generated
+from SuperCharm-Frontend `c6729f6`. To update it intentionally, pass its
+`project` to `interpretProject` with the editor's full phonemizer data.
+Compare `requests`, `rowLanes`, `totalSamples` and `warnings` against the
+stored fields. The row inputs in `impulses` are sparse pairs of sample
+offset and signed PCM16 value. Run them through the editor's vocal mix
+and store the nonzero output pairs in `mixed`. Keep the template fixture
+in sync with `public/data/mandarin-stage-templates.json` (gzip, mtime 0).
+The Python runner does not decode compressed audio or resample recordings.
 
 ## CI
 
