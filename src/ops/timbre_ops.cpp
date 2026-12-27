@@ -243,9 +243,14 @@ std::vector<double> spectral_envelope(const std::vector<double>& x,
                                       const std::vector<double>& y,
                                       const std::vector<double>& frequencies) {
   if (x.size() != y.size() || x.size() < 2)
-    throw std::invalid_argument("spectral_envelope: expected matching control arrays with at least two points");
+    throw std::invalid_argument(
+        "spectral_envelope: expected matching control arrays with at least two "
+        "points");
   return timbre_ops_cpu::evaluate_natural_cubic_spline(
-      x.data(), y.data(), static_cast<int>(x.size()), frequencies.data(),
+      x.data(),
+      y.data(),
+      static_cast<int>(x.size()),
+      frequencies.data(),
       static_cast<int>(frequencies.size()));
 }
 

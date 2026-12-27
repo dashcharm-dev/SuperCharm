@@ -10,7 +10,6 @@ std::vector<double> spectral_envelope(const std::vector<double>& x,
                                       const std::vector<double>& y,
                                       const std::vector<double>& frequencies);
 
-
 // Low-level math kernels for the pure-calculation timbre generators.
 //
 // The engine layer owns the Dashichang algorithm flow (harmonic tables,
