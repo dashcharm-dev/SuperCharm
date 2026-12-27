@@ -175,7 +175,7 @@ std::optional<RenderOut> render(
   };
 
   const double vocal_rows = static_cast<double>(vocal_model.info().rows);
-  const double vocal_row_scale = vocal_rows / ref_f0;
+  const double vocal_row_scale = vocal_model.rows_per_cycle();
   const auto normalized_phase_row = [&](double phase, double row_mult) {
     const double rm = row_mult != 0.0 ? row_mult : 1.0;
     double row = std::fmod((phase / kTwoPi) * vocal_row_scale * rm, vocal_rows);

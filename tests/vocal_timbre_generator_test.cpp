@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "insight/init.h"
+#include "supercharm/engine/recorded_timbre.h"
 #include "supercharm/engine/synthesis_json.h"
 #include "supercharm/engine/timbre_curves.h"
 #include "supercharm/engine/timbre_model.h"
@@ -164,4 +165,75 @@ TEST(VocalTimbreGeneratorTest, RejectsOutOfRangeBand) {
   EXPECT_THROW(
       supercharm::engine::generate_vocal_timbre_band_columns(*curves, {1000}),
       std::invalid_argument);
+}
+
+TEST(VocalTimbreGeneratorTest, RecordedHarmonicsProduceFiniteResponse) {
+  using namespace supercharm::engine;
+  supercharm::test_support::ensure_insight_initialized();
+  RecordedTimbre source;
+  for (int i = 0; i < 6400; ++i) {
+    source.samples.push_back(0.7 * std::sin(i * 6.283185307179586 / 80));
+  }
+  HarmonicRegion region;
+  region.end = 6399;
+  region.start_hz = region.end_hz = 200;
+  region.enabled.fill(true);
+  source.regions.push_back(region);
+  const auto model = TimbreModel::from_recording(source);
+  EXPECT_NEAR(model.rows_per_cycle(), 320, 1);
+  std::vector<double> weights(1000, 1);
+  double peak = 0;
+  for (int i = 0; i < 320; ++i) {
+    const auto value = model.sample_at_row(i, weights.data());
+    ASSERT_TRUE(std::isfinite(value));
+    peak = (std::max)(peak, std::abs(value));
+  }
+  EXPECT_GT(peak, 0);
+  source.regions.front().enabled[24] = false;
+  EXPECT_THROW(TimbreModel::from_recording(source), std::invalid_argument);
+}
+
+TEST(VocalTimbreGeneratorTest, SpectralSourceUsesAuthoredPhaseAndEnvelope) {
+  supercharm::test_support::ensure_insight_initialized();
+  using namespace supercharm::engine;
+  RecordedTimbre source;
+  source.frame_size = 160;
+  source.reference_hz = 100;
+  source.bins = {{0, 0.5}, {0, 1.0}};
+  source.peaks = {
+      {100, 0.25, 4}, {200, 0.25, 4}, {300, 0.25, 4}, {400, 0.25, 4}};
+  const auto model = TimbreModel::from_recording(source);
+  EXPECT_EQ(model.rows_per_cycle(), 640);
+  std::vector<double> weights(1000, 1);
+  EXPECT_DOUBLE_EQ(model.sample_at_row(0, weights.data()), 6);
+  EXPECT_DOUBLE_EQ(model.sample_at_row(320, weights.data()), 2);
+  source.peaks[1][0] = 100;
+  EXPECT_THROW(TimbreModel::from_recording(source), std::invalid_argument);
+}
+
+TEST(VocalTimbreGeneratorTest, ThicknessAdjustsOnlySelectedHarmonics) {
+  supercharm::test_support::ensure_insight_initialized();
+  using namespace supercharm::engine;
+  RecordedTimbre source;
+  source.frame_size = 1600;
+  source.reference_hz = 100;
+  source.peaks = {{100, .25, 3}, {200, .25, 1}, {300, .25, 1}, {400, .25, 1}};
+  source.bins.resize(20);
+  source.bins[7] = {0, .25};
+  source.bins[19] = {0, .25};
+  source.knots = {{50, .01, 0, 0, 10, 0},
+                  {100, .25, -10, 0, 10, 0},
+                  {150, .01, -10, 0, 0, 0}};
+  std::vector<double> weights(1000);
+  auto sample = [&](double amount, int band) {
+    source.thickness[0] = amount;
+    const auto model = TimbreModel::from_recording(source);
+    weights[band] = 1;
+    const auto value = model.sample_at_row(0, weights.data());
+    weights[band] = 0;
+    return value;
+  };
+  EXPECT_GT(sample(.5, 10), sample(0, 10));
+  EXPECT_LT(sample(-.5, 10), sample(0, 10));
+  EXPECT_DOUBLE_EQ(sample(.5, 25), sample(0, 25));
 }

@@ -130,6 +130,7 @@ add_library(
   src/engine/synthesis_json.cpp
   src/engine/timbre_curves.cpp
   src/engine/timbre_model.cpp
+  src/engine/recorded_timbre.cpp
   src/engine/vocal_timbre_generator.cpp
   src/engine/voicedchain.cpp
   src/io/wav.cpp

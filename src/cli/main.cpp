@@ -909,6 +909,9 @@ struct DaemonDevice {
   std::atomic<int64_t> load{0};
   std::mutex vocal_models_mutex;
   using VocalModel = std::shared_ptr<const supercharm::engine::TimbreModel>;
+  std::mutex recording_mutex;
+  supercharm::engine::RecordedTimbre recording;
+  VocalModel recording_model;
   std::map<uint64_t, VocalModel> vocal_models;
   std::map<uint64_t, std::shared_future<VocalModel>> generating;
   std::deque<uint64_t> vocal_model_lru;
@@ -1024,7 +1027,31 @@ void start_daemon_workers(const std::shared_ptr<DaemonState>& state) {
           try {
             const auto& bank = state->banks[job->bank_index];
             std::shared_ptr<const supercharm::engine::TimbreModel> vocal_model;
-            if (job->request.vocal_timbre.has_value()) {
+            if (job->request.recorded_timbre) {
+              // Keep one recording per device. Concurrent rows share the
+              // matrix while their requests retain the original source.
+              std::lock_guard<std::mutex> lock(device->recording_mutex);
+              const auto& source = *job->request.recorded_timbre;
+              if (!device->recording_model ||
+                  device->recording.sample_rate != source.sample_rate ||
+                  device->recording.frame_size != source.frame_size ||
+                  device->recording.reference_hz != source.reference_hz ||
+                  device->recording.bins != source.bins ||
+                  device->recording.peaks != source.peaks ||
+                  device->recording.knots != source.knots ||
+                  device->recording.thickness != source.thickness ||
+                  device->recording.shaping != source.shaping ||
+                  device->recording.regions != source.regions ||
+                  device->recording.samples != source.samples) {
+                auto model = std::make_shared<supercharm::engine::TimbreModel>(
+                    supercharm::engine::TimbreModel::from_recording(
+                        source, device->place));
+                auto copy = source;
+                device->recording = std::move(copy);
+                device->recording_model = std::move(model);
+              }
+              vocal_model = device->recording_model;
+            } else if (job->request.vocal_timbre.has_value()) {
               const uint64_t key = supercharm::engine::timbre_curves_checksum(
                   *job->request.vocal_timbre);
               const auto mark_recent = [device](uint64_t cached_key) {

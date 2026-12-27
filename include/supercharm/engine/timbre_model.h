@@ -10,6 +10,7 @@
 
 namespace supercharm::engine {
 
+struct RecordedTimbre;
 struct TimbreCurves;
 
 struct TimbreModelInfo {
@@ -24,6 +25,12 @@ struct TimbreModelInfo {
 // lifetime of this object.
 class TimbreModel {
  public:
+  static TimbreModel from_recording(const RecordedTimbre& source,
+                                    const ins::Place& place = ins::CPUPlace());
+  double rows_per_cycle() const {
+    return phase_rows_ > 0 ? phase_rows_
+                           : static_cast<double>(info_.rows) / info_.ref_f0;
+  }
   static TimbreModel from_timbre_curves(
       const TimbreCurves& curves, const ins::Place& place = ins::CPUPlace());
 
@@ -67,6 +74,7 @@ class TimbreModel {
       const std::vector<double>& row_positions,
       const std::vector<double>& band_weights) const;
 
+  double phase_rows_ = 0;
   TimbreModelInfo info_;
   ins::Array dense_matrix_;
   ins::Place place_;

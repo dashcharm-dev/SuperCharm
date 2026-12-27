@@ -143,7 +143,26 @@ produced by any frontend or tool.
   bends and vibrato curves into the engine.
 - `voice`: optional engine voice parameters. Missing fields keep the defaults
   shown above.
-- `timbre`: required for on-demand vocal synthesis; object containing the six
+- Supply exactly one vocal source per request. Use `recorded_timbre` for
+  recorded voices. It contains `sample_rate` (8000 to 192000 Hz), `samples`
+  (up to 960000 normalized mono PCM values) and `regions` (1 to 50 objects).
+  Each region specifies inclusive zero-based `start` and `end` sample indices,
+  `start_hz` and `end_hz` at the marked harmonic, integer `multiplier` (1–50)
+  and 50 booleans in `enabled`. Cover at least harmonics 1–25 and select at
+  least 20 usable cycles per region. Shorter regions take precedence.
+  For pre-analyzed sources, supply `sample_rate` (16000) and
+  `spectrum` in place of `samples` and `regions`. Set `frame_size` to the original
+  analysis length (8–20000), `reference_hz` to the fundamental (10–2000 Hz),
+  `bins` to pairs of phase in radians and amplitude starting at DFT bin 1,
+  and `peaks` to ordered triples of frequency, magnitude and authored knot
+  count. A count below three selects the default harmonic envelope.
+  Optional `recorded_timbre.thickness` holds 50 harmonic controls in [-1, 1].
+  For nonzero values, include `spectrum.knots` for all peaks with at least three
+  knots, concatenated in order. Each row contains frequency, magnitude,
+  left handle dx and dy, and right handle dx and dy. PCM sources also accept
+  `recorded_timbre.shaping` with 50 noise suppression values in [0, 1].
+  Omitting either array leaves that adjustment at zero.
+- `timbre` for computed voices is an object containing the six
   timbre curve definitions shown above. Each value curve uses `min_value`,
   `max_value`, and `points` entries with `harmonic` and `value`; `frequency`
   uses `min_value` and `max_value` per control point. The backend resolves these

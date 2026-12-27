@@ -99,7 +99,7 @@ double TimbreModel::sample_normalized_row(double row_f,
 double TimbreModel::sample_at_phase(double phase,
                                     const double* band_weights,
                                     double row_mult) const {
-  const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
+  const double row_scale = rows_per_cycle();
   const double rm = row_mult != 0.0 ? row_mult : 1.0;
   double row_f = std::fmod((phase / kTwoPi) * row_scale * rm,
                            static_cast<double>(info_.rows));
@@ -156,7 +156,7 @@ std::vector<double> TimbreModel::sample_at_phases(
     const std::vector<double>& phases,
     const std::vector<double>& band_weights,
     double row_mult) const {
-  const double row_scale = static_cast<double>(info_.rows) / info_.ref_f0;
+  const double row_scale = rows_per_cycle();
   const double rm = row_mult != 0.0 ? row_mult : 1.0;
   std::vector<double> row_positions(phases.size());
   for (size_t i = 0; i < phases.size(); ++i) {
