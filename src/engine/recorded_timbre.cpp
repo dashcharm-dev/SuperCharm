@@ -42,11 +42,12 @@ void envelope(Signal& s, int radius, int passes) {
   int prev = -1;
   for (int i = 0; i < length(s); ++i) {
     if (s[i] < 0) continue;
-    if (prev < 0)
+    if (prev < 0) {
       std::fill(s.begin(), s.begin() + i, s[i]);
-    else
+    } else {
       for (int j = prev + 1; j < i; ++j)
         s[j] = s[prev] + (s[i] - s[prev]) * (j - prev) / (i - prev);
+    }
     prev = i;
   }
   if (prev < 0)

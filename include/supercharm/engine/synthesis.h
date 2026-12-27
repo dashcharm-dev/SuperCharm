@@ -1,5 +1,4 @@
 #pragma once
-#include "supercharm/engine/recorded_timbre.h"
 
 #include <cstddef>
 #include <map>
@@ -9,6 +8,7 @@
 
 #include "supercharm/engine/assets.h"
 #include "supercharm/engine/expand.h"
+#include "supercharm/engine/recorded_timbre.h"
 #include "supercharm/engine/render.h"
 #include "supercharm/engine/scoreplan.h"
 #include "supercharm/engine/spectral_parameters.h"

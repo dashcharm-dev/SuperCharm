@@ -168,13 +168,14 @@ TEST(VocalTimbreGeneratorTest, RejectsOutOfRangeBand) {
 }
 
 TEST(VocalTimbreGeneratorTest, RecordedHarmonicsProduceFiniteResponse) {
-  using namespace supercharm::engine;
+  using supercharm::engine::RecordedTimbre;
+  using supercharm::engine::TimbreModel;
   supercharm::test_support::ensure_insight_initialized();
   RecordedTimbre source;
   for (int i = 0; i < 6400; ++i) {
     source.samples.push_back(0.7 * std::sin(i * 6.283185307179586 / 80));
   }
-  HarmonicRegion region;
+  supercharm::engine::HarmonicRegion region;
   region.end = 6399;
   region.start_hz = region.end_hz = 200;
   region.enabled.fill(true);
@@ -195,7 +196,8 @@ TEST(VocalTimbreGeneratorTest, RecordedHarmonicsProduceFiniteResponse) {
 
 TEST(VocalTimbreGeneratorTest, SpectralSourceUsesAuthoredPhaseAndEnvelope) {
   supercharm::test_support::ensure_insight_initialized();
-  using namespace supercharm::engine;
+  using supercharm::engine::RecordedTimbre;
+  using supercharm::engine::TimbreModel;
   RecordedTimbre source;
   source.frame_size = 160;
   source.reference_hz = 100;
@@ -213,7 +215,8 @@ TEST(VocalTimbreGeneratorTest, SpectralSourceUsesAuthoredPhaseAndEnvelope) {
 
 TEST(VocalTimbreGeneratorTest, ThicknessAdjustsOnlySelectedHarmonics) {
   supercharm::test_support::ensure_insight_initialized();
-  using namespace supercharm::engine;
+  using supercharm::engine::RecordedTimbre;
+  using supercharm::engine::TimbreModel;
   RecordedTimbre source;
   source.frame_size = 1600;
   source.reference_hz = 100;
