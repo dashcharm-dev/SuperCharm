@@ -84,7 +84,11 @@ SuperCharm.exe --backend-daemon --host 127.0.0.1 --port 8693 --device auto
 
 ## 文件
 
-- [`docs/architecture.md`](docs/architecture.md)：後端架構、合成管線、執行排程以及用戶端與 daemon 的邊界說明。
-- [`docs/cli.md`](docs/cli.md)：命令列參數、resampler/daemon 用法、多聲庫設定與遠端部署說明。
-- [`docs/editions.md`](docs/editions.md)：`main` 與 `original` 兩條分支/版本的定位與差異。
-- [`docs/testing.md`](docs/testing.md)：`.dsc` 專案回歸、測試腳本與本地產生 WAV 試聽方法。
+[雙語文件目錄](docs/README.md)
+
+- [命令列](docs/zh-CN/cli.md)
+- [請求格式](docs/zh-CN/standard-request.md)
+- [後端架構](docs/zh-CN/architecture.md)
+- [歌聲合成原理](docs/zh-CN/voice-synthesis.md)
+- [測試與試聽](docs/zh-CN/testing.md)
+- [分支選擇](docs/zh-CN/editions.md)

@@ -1,5 +1,7 @@
 # Standard Synthesis Request
 
+[Documentation](../README.md) · [简体中文](../zh-CN/standard-request.md)
+
 The backend accepts its own engine-facing request format and never reads
 `.dsc` project files. Project parsing belongs to `SuperCharm-Frontend`, which
 converts a project into `supercharm-synthesis-request-v1`. Frontends also own

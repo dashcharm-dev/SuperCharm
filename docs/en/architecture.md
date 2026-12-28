@@ -1,5 +1,7 @@
 # SuperCharm Backend Architecture
 
+[Documentation](../README.md) · [简体中文](../zh-CN/architecture.md)
+
 ## Scope
 
 SuperCharm is a backend-only executable. It provides synthesis, a resident

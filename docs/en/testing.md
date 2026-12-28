@@ -1,5 +1,7 @@
 # Testing and local listening
 
+[Documentation](../README.md) · [简体中文](../zh-CN/testing.md)
+
 SuperCharm keeps project-file parsing out of the backend. The `.dsc`
 interpreter lives only under `tests/integration/` and converts projects into
 `supercharm-synthesis-request-v1` payloads before sending them to the normal

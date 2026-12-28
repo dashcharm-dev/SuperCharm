@@ -1,5 +1,7 @@
 # SuperCharm CLI
 
+[Documentation](../README.md) · [简体中文](../zh-CN/cli.md)
+
 `SuperCharm.exe` is a single backend executable with three execution modes.
 
 ## Input boundary

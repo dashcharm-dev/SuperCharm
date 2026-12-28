@@ -1,5 +1,7 @@
 # Branches and Editions
 
+[Documentation](../README.md) · [简体中文](../zh-CN/editions.md)
+
 ## `original`
 
 The faithful reconstruction branch. It keeps Dashichang behavior, original
@@ -24,3 +26,5 @@ representations, and performance characteristics:
 
 Behavioral fixes that are simply reconstruction corrections stay in
 `original` as well; `main` builds optimizations on top of them.
+
+Keep `main` and `original` as the two long-lived branches. For a feature or fix, use a short-lived branch. After integration, verify that the target branch contains the work before deleting the temporary branch.

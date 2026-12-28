@@ -85,7 +85,11 @@ When several independent synthesis sequences arrive together, the daemon batches
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md) — backend architecture, synthesis pipeline, execution scheduling, and client/daemon boundaries.
-- [`docs/cli.md`](docs/cli.md) — command-line options, resampler/daemon usage, multi-voicebank setup, and remote deployment.
-- [`docs/editions.md`](docs/editions.md) — positioning and differences between the `main` and `original` branches.
-- [`docs/testing.md`](docs/testing.md) — `.dsc` project regression, test scripts, and local WAV listening workflow.
+[Documentation index](docs/README.md)
+
+- [Command line](docs/en/cli.md)
+- [Request format](docs/en/standard-request.md)
+- [Architecture](docs/en/architecture.md)
+- [How the voice is synthesized](docs/en/voice-synthesis.md)
+- [Testing](docs/en/testing.md)
+- [Branches](docs/en/editions.md)
