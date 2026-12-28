@@ -133,9 +133,6 @@ std::optional<VoicedChainOut> compileChain(
   if (members.empty()) return std::nullopt;
   double totalGeo = 0;
   for (const auto& m : members) {
-    if (!std::isfinite(m.geometryLength) || !(m.geometryLength > 0))
-      return std::nullopt;
-    if (m.stageKind == 0) return std::nullopt;
     totalGeo += m.geometryLength;
   }
   const ChainMember& first = members.front();
@@ -279,7 +276,7 @@ bool isVoicedChainKind(StageType stageType) {
 }
 
 std::optional<std::vector<VoicedChainOut>> compileVoicedChains(
-    const std::vector<ChainStageInput>& stages) {
+    const std::vector<ChainStageInput>& stages, std::string* error) {
   const bool FT_IN_CHAIN = true;  // 默认开（ALLSING_FT_CHAIN_SPLIT !== '0'）
   std::vector<size_t> filtered;
   for (size_t k = 0; k < stages.size(); k++) {
@@ -289,7 +286,20 @@ std::optional<std::vector<VoicedChainOut>> compileVoicedChains(
         isVoicedChainKind(s.stageType) ||
         (FT_IN_CHAIN && s.stageType == StageType::VoicedTransition &&
          s.ftFromSegment);
-    if (kindOK) filtered.push_back(k);
+    if (!kindOK) continue;
+    if (mapStageKind(s.stageType) == 0 || !std::isfinite(s.geometryDuration) ||
+        nativeGeometry(s.geometryDuration) <= 0) {
+      if (error) {
+        *error = "note \"" + s.note.value_or("") + "\", stage " +
+                 stageTypeName(s.stageType) +
+                 (mapStageKind(s.stageType) == 0
+                      ? " cannot form a voiced chain; check the stage type"
+                      : " requires duration >= 1, got " +
+                            std::to_string(s.geometryDuration));
+      }
+      return std::nullopt;
+    }
+    filtered.push_back(k);
   }
   std::stable_sort(filtered.begin(), filtered.end(), [&](size_t a, size_t b) {
     if (stages[a].samples.first != stages[b].samples.first)

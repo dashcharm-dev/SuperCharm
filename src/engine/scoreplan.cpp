@@ -665,6 +665,13 @@ std::vector<StageRecIn> toRecs(const std::vector<LayoutStageInput>& sts) {
 }  // namespace
 
 std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
+  return buildScorePlan(o, o.foundationPhones, nullptr);
+}
+
+std::optional<ScorePlanResult> buildScorePlan(
+    const ScorePlanOptions& o,
+    const std::map<std::string, FoundationProbes>& phones,
+    std::string* error) {
   const std::vector<LayoutStageInput>& stageRecords = o.stageRecords;
   const std::vector<ScoreNoteIn>& scoreNotes = o.scoreNotes;
   const double SR = o.sampleRate != 0 ? o.sampleRate : 16000;
@@ -831,9 +838,14 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
       if (!(x.kind == "onset" && n.putClearInPreviousNote && ni > 0))
         set.push_back({x.start, x.end});
     auto first = resolveBoundary(set, true, n.startSeconds, SR);
-    if (!first.has_value()) return std::nullopt;
     auto end = resolveBoundary(set, false, n.endSeconds, SR);
-    if (!end.has_value()) return std::nullopt;
+    if (!first || !end) {
+      if (error) {
+        *error = "note \"" + n.id +
+                 "\" requires finite phoneme times with end after start";
+      }
+      return std::nullopt;
+    }
     LayoutNoteInput nn;
     nn.id = n.id;
     nn.first = *first;
@@ -892,10 +904,9 @@ std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o) {
   bp.height = o.height;
   bp.notes = std::move(planNotes);
   bp.stages = stagesIn;
-  bp.foundationPhones = o.foundationPhones;
   bp.hasCfEnvelopes = o.hasCfEnvelopes;
   bp.cfEnvelopes = o.cfEnvelopes;
-  auto plan = buildPlan(bp);
+  auto plan = buildPlan(bp, phones, error);
   if (!plan.has_value()) return std::nullopt;
 
   ScorePlanResult out;

@@ -102,5 +102,9 @@ struct BuildPlanResult {
 };
 
 std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts);
+std::optional<BuildPlanResult> buildPlan(
+    const BuildPlanOptions& opts,
+    const std::map<std::string, FoundationProbes>& phones,
+    std::string* error);
 
 }  // namespace supercharm::engine

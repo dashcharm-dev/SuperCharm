@@ -6,6 +6,7 @@
 #include "supercharm/engine/synthesis.h"
 #include "supercharm/engine/synthesis_json.h"
 #include "supercharm/engine/timbre_model.h"
+#include "supercharm/engine/voicedchain.h"
 
 namespace {
 
@@ -84,6 +85,31 @@ supercharm::engine::BakedNote make_baked_note() {
   segment.hasGeo = true;
   baked.core.push_back(segment);
   return baked;
+}
+
+TEST(SynthesisRequestValidationTest, ReportsMissingFoundationPhoneAndNote) {
+  supercharm::engine::SynthesisRequest request;
+  request.total_seconds = 1.0;
+  request.notes.push_back(make_note("n17", "a"));
+  request.baked_stages["n17"] = make_baked_note();
+  request.phoneme_specs["n17"].push_back({"a", "N", 0.1, 1.0});
+  const std::string error = validate(request);
+  EXPECT_NE(error.find("note \"n17\""), std::string::npos) << error;
+  EXPECT_NE(error.find("start_key \"a\""), std::string::npos) << error;
+  EXPECT_NE(error.find("not found in voicebank"), std::string::npos) << error;
+}
+
+TEST(SynthesisRequestValidationTest, ReportsInvalidVoicedStageGeometry) {
+  supercharm::engine::ChainStageInput stage;
+  stage.note = "n7";
+  stage.hasVoicedSource = stage.hasOriginalStage = true;
+  stage.stageType = supercharm::engine::StageType::VoicedCore;
+  stage.geometryDuration = 0.5;
+  std::string error;
+  EXPECT_FALSE(supercharm::engine::compileVoicedChains({stage}, &error));
+  EXPECT_NE(error.find("note \"n7\""), std::string::npos) << error;
+  EXPECT_NE(error.find("voiced_core"), std::string::npos) << error;
+  EXPECT_NE(error.find("duration >= 1"), std::string::npos) << error;
 }
 
 TEST(SynthesisRequestValidationTest, ReportsMissingBakedStages) {

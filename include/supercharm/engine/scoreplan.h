@@ -165,5 +165,9 @@ struct ScorePlanResult {
 };
 
 std::optional<ScorePlanResult> buildScorePlan(const ScorePlanOptions& o);
+std::optional<ScorePlanResult> buildScorePlan(
+    const ScorePlanOptions& o,
+    const std::map<std::string, FoundationProbes>& phones,
+    std::string* error);
 
 }  // namespace supercharm::engine

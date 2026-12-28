@@ -197,12 +197,11 @@ std::optional<std::vector<double>> render_voice(
     }
   }
   plan_options.specTable = spec_table;
-  plan_options.foundationPhones = voicebank.foundation;
-  auto plan_result = buildScorePlan(plan_options);
+  std::string reason;
+  auto plan_result =
+      buildScorePlan(plan_options, voicebank.foundation, &reason);
   if (!plan_result.has_value() || !plan_result->plan.has_value()) {
-    return fail(
-        "failed to build the synthesis plan; check note timings, phoneme "
-        "metadata, and voicebank foundation data");
+    return fail("failed to build the synthesis plan: " + reason);
   }
   const BuildPlanResult& plan = *plan_result->plan;
 

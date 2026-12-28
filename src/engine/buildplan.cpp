@@ -57,6 +57,13 @@ PlanSlots blendSlots(const PlanSlots& a, const PlanSlots& b, double w) {
 }  // namespace
 
 std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
+  return buildPlan(opts, opts.foundationPhones, nullptr);
+}
+
+std::optional<BuildPlanResult> buildPlan(
+    const BuildPlanOptions& opts,
+    const std::map<std::string, FoundationProbes>& phones,
+    std::string* error) {
   const double SR = opts.sampleRate;
   const double formantWidth = opts.formantWidth;
   const double highFormantShift =
@@ -68,21 +75,38 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
 
   // layout = buildStageLayout(notes, stages, SR)
   auto layout = buildStageLayout(opts.notes, opts.stages, SR);
-  if (!layout.has_value()) return std::nullopt;
+  if (!layout) {
+    if (error) {
+      *error =
+          "invalid stage timing or volume envelope; check segment "
+          "durations and envelope anchor positions";
+    }
+    return std::nullopt;
+  }
 
-  // phoneOf(key) —— 缺失 throw（JS Error → nullopt）
-  auto phoneOf = [&](const std::string& key) -> const FoundationProbes* {
-    auto it = opts.foundationPhones.find(key);
-    return it == opts.foundationPhones.end() ? nullptr : &it->second;
-  };
-  // slotsFor(key)（无缓存的纯函数缓存：每次 key 重算一次即可，结果确定性一致）
-  auto slotsFor = [&](const std::string& key) -> std::optional<PlanSlots> {
-    const FoundationProbes* p = phoneOf(key);
-    if (!p) return std::nullopt;  // Foundation has no phone 'key'
-    auto evaluated = foundationStageSlots(*p, formantWidth, highFormantShift);
-    if (!evaluated.has_value())
-      return std::nullopt;  // 求值 throw（JS evaluateFoundationPhone 抛）
-    return *evaluated;
+  // Voice controls are constant within a plan. Evaluate each phone only once.
+  std::map<std::string, PlanSlots> slots;
+  auto slotsFor = [&](const std::string& key,
+                      const LayoutStageInput& stage,
+                      const char* field) -> const PlanSlots* {
+    auto cached = slots.find(key);
+    if (cached != slots.end()) return &cached->second;
+    auto phone = phones.find(key);
+    if (phone != phones.end()) {
+      auto value =
+          foundationStageSlots(phone->second, formantWidth, highFormantShift);
+      if (value) return &slots.emplace(key, std::move(*value)).first->second;
+    }
+    if (error) {
+      *error = "note \"" + stage.note + "\", " +
+               stageTypeName(stage.stageType) + " " + field + " \"" + key +
+               "\": " +
+               (phone == phones.end()
+                    ? "phone not found in voicebank; select a supported phoneme"
+                    : "invalid voicebank data for this phone; check foundation "
+                      "probes");
+    }
+    return nullptr;
   };
 
   // 默认：FT_SLOT_AMP/FT_FW/FT_HOF 全 null ⇒ slotsForFt ≡
@@ -140,24 +164,24 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     // startSlots/endSlots（默认 slotsFor）
     auto startKeyStr = src.startKey.has_value() ? *src.startKey : std::string();
     auto endKeyStr = src.endKey.has_value() ? *src.endKey : std::string();
-    auto ss = slotsFor(startKeyStr);
-    auto es = slotsFor(endKeyStr);
-    if (!ss.has_value() || !es.has_value())
-      return std::nullopt;  // phoneOf 缺失
+    const auto* ss = slotsFor(startKeyStr, src, "start_key");
+    if (!ss) return std::nullopt;
+    const auto* es = slotsFor(endKeyStr, src, "end_key");
+    if (!es) return std::nullopt;
     PlanSlots startSlots = *ss, endSlots = *es;
     // NS_INFLUENCE（默认开，非 FT）
     if (NS_INFLUENCE && !isFt) {
       if (src.startInfluencer.has_value() && !src.startInfluencer->empty() &&
           src.startInfluence.has_value() && *src.startInfluence > 0) {
-        auto donor = slotsFor(*src.startInfluencer);
-        if (!donor.has_value())
-          return std::nullopt;  // JS slotsFor 缺 key → throw
+        const auto* donor =
+            slotsFor(*src.startInfluencer, src, "start_influencer");
+        if (!donor) return std::nullopt;
         startSlots = blendSlots(startSlots, *donor, *src.startInfluence);
       }
       if (src.endInfluencer.has_value() && !src.endInfluencer->empty() &&
           src.endInfluence.has_value() && *src.endInfluence > 0) {
-        auto donor = slotsFor(*src.endInfluencer);
-        if (!donor.has_value()) return std::nullopt;
+        const auto* donor = slotsFor(*src.endInfluencer, src, "end_influencer");
+        if (!donor) return std::nullopt;
         endSlots = blendSlots(endSlots, *donor, *src.endInfluence);
       }
     }
@@ -528,7 +552,7 @@ std::optional<BuildPlanResult> buildPlan(const BuildPlanOptions& opts) {
     chainInput.push_back(std::move(right));
   }
 
-  auto chains = compileVoicedChains(chainInput);
+  auto chains = compileVoicedChains(chainInput, error);
   if (!chains.has_value()) return std::nullopt;
 
   BuildPlanResult out;

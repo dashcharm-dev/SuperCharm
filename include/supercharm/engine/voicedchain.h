@@ -68,6 +68,6 @@ bool isVoicedChainKind(StageType stageType);
 
 // JS throw → std::nullopt
 std::optional<std::vector<VoicedChainOut>> compileVoicedChains(
-    const std::vector<ChainStageInput>& stages);
+    const std::vector<ChainStageInput>& stages, std::string* error = nullptr);
 
 }  // namespace supercharm::engine
