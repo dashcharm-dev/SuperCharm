@@ -20,6 +20,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
+from note_audit import quiet_notes
 from dsc_interpreter import SAMPLE_RATE, ProjectPlan, interpret_project
 
 TOKEN = "project-regression-secret"
@@ -282,10 +283,16 @@ def _pcm16(value: float) -> int:
     return int(value * 32767)
 
 
-def mix_tracks(tracks: list[bytes], plan: ProjectPlan) -> bytes:
+def mix_tracks(
+    tracks: list[bytes], plan: ProjectPlan, findings: list[dict] | None = None
+) -> bytes:
     mixed = array.array("d", [0]) * plan.total_samples
     for lane, track in zip(plan.row_lanes, tracks, strict=True):
         samples = read_wav_samples(track)
+        if findings is not None and lane["volume"] > 0:
+            request = plan.requests[lane["request_index"]]
+            for item in quiet_notes(request, samples):
+                findings.append({"row": lane["row_index"] + 1, **item})
         if len(samples) != lane["row_samples"]:
             raise RuntimeError(
                 f"{plan.source} row {lane['row_index']}: got {len(samples)} samples, expected {lane['row_samples']}"
@@ -387,6 +394,10 @@ def main() -> int:
         "--paths",
         default="cli",
         help="comma-separated synthesis paths: cli,http,client",
+    )
+    parser.add_argument(
+        "--audit-notes", action="store_true",
+        help="write advisory quiet-notes.json in the output directory",
     )
     parser.add_argument("--match", default="")
     parser.add_argument("--limit", type=int, default=0)
@@ -524,6 +535,7 @@ def main() -> int:
         timings = {
             device: {path_name: 0.0 for path_name in paths} for device in devices
         }
+        report = []
         completed = 0
         for batch_start in range(0, len(projects), batch_size):
             batch: list[ProjectPlan] = []
@@ -562,7 +574,11 @@ def main() -> int:
                         tracks = [
                             results[(plan_index, i)] for i in range(len(plan.requests))
                         ]
-                        rendered = mix_tracks(tracks, plan)
+                        findings = [] if args.audit_notes and expected[plan_index] is None else None
+                        rendered = mix_tracks(tracks, plan, findings)
+                        if findings:
+                            project = str(plan.source.relative_to(projects_dir))
+                            report.extend({"project": project, **item} for item in findings)
                         if expected[plan_index] is None:
                             expected[plan_index] = rendered
                             expected_labels[plan_index] = f"{device}/{path_name}"
@@ -605,6 +621,10 @@ def main() -> int:
                     for path_name in paths
                 )
                 print(f"path timings ({device}): {summary}")
+        if args.audit_notes:
+            target = output_dir / "quiet-notes.json"
+            target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
+            print(f"Advisory: {len(report)} potentially quiet notes, see {target}")
         print(f"project regression passed ({len(projects)} projects)")
         return 0
     finally:

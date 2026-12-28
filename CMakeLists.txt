@@ -240,6 +240,11 @@ if(SUPERCHARM_BUILD_TESTS)
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/dsc_parity_test.py"
     )
     add_test(
+      NAME note_audit_test
+      COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/note_audit_test.py"
+    )
+    add_test(
       NAME dsc_project_smoke_test
       COMMAND
         "${Python3_EXECUTABLE}"
@@ -248,7 +253,7 @@ if(SUPERCHARM_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/voicebank" --projects-dir
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/projects" --output-dir
         "${CMAKE_BINARY_DIR}/test-output/smoke" --match "还房贷 (87)" --paths http
-        --device cpu:0)
+        --device cpu:0 --audit-notes)
     set_tests_properties(dsc_project_smoke_test PROPERTIES TIMEOUT 180)
     include(ProcessorCount)
     ProcessorCount(_supercharm_render_jobs)
