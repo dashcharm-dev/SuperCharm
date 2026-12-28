@@ -117,15 +117,17 @@ std::optional<BuildPlanResult> buildPlan(
 
   // noteOrder：stages 顺序首次出现的 note（缺失 note → 空串占位）
   std::vector<std::string> noteOrder;
-  auto noteOrderIndexOf = [&](const std::string& note) -> int64_t {
-    for (size_t q = 0; q < noteOrder.size(); q++)
-      if (noteOrder[q] == note) return static_cast<int64_t>(q);
-    return -1;
-  };
+  std::map<std::string, int64_t> stageOrder;
   for (const auto& s : opts.stages) {
     const std::string note = s.hasNote ? s.note : std::string();
-    if (noteOrderIndexOf(note) < 0) noteOrder.push_back(note);
+    if (stageOrder.try_emplace(note, static_cast<int64_t>(noteOrder.size()))
+            .second)
+      noteOrder.push_back(note);
   }
+  auto noteOrderIndexOf = [&](const std::string& note) -> int64_t {
+    const auto it = stageOrder.find(note);
+    return it == stageOrder.end() ? -1 : it->second;
+  };
   // platformNotes（R4158 平台接收音符）
   std::set<std::string> platformNotes;
   for (const auto& s : opts.stages) {
@@ -416,19 +418,17 @@ std::optional<BuildPlanResult> buildPlan(
   for (const auto& s : opts.stages)
     if (s.ftFromSegment)
       hasEnabledFT.insert(s.hasNote ? s.note : std::string());
+  // Score order can differ from the first appearance in the stage list.
+  std::map<std::string, size_t> scoreOrder;
+  for (size_t i = 0; i < opts.notes.size(); ++i)
+    scoreOrder.try_emplace(opts.notes[i].id, i);
   auto attackFtMulNew = [&](const std::string& noteId) -> double {
-    int64_t idx = -1;
-    for (size_t q = 0; q < opts.notes.size(); q++)
-      if (opts.notes[q].id == noteId) {
-        idx = static_cast<int64_t>(q);
-        break;
-      }
-    if (idx < 0 || static_cast<size_t>(idx + 1) >= opts.notes.size())
+    const auto it = scoreOrder.find(noteId);
+    if (it == scoreOrder.end() || it->second + 1 >= opts.notes.size())
       return 1.5;
-    const double d0 = opts.notes[static_cast<size_t>(idx)].end -
-                      opts.notes[static_cast<size_t>(idx)].first;
-    const double d1 = opts.notes[static_cast<size_t>(idx + 1)].end -
-                      opts.notes[static_cast<size_t>(idx + 1)].first;
+    const size_t idx = it->second;
+    const double d0 = opts.notes[idx].end - opts.notes[idx].first;
+    const double d1 = opts.notes[idx + 1].end - opts.notes[idx + 1].first;
     if (!(d0 > 0) || !(d1 > 0)) return 1.5;
     return std::fmax(1.25, d1 / (2 * d0) + 1);
   };

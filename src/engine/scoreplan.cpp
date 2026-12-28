@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "supercharm/engine/planning.h"  // allocateDurations / transitionShare
 
@@ -824,19 +825,31 @@ std::optional<ScorePlanResult> buildScorePlan(
   ph.mainVoicedGeometry = [](const std::string&) {
     return 2000.0;
   };  // opts.mainVoicedGeometry || (() => 2000)
-  const auto spans = buildPhonemeSeconds(pn, o.specTable, ph);
+  auto spans = buildPhonemeSeconds(pn, o.specTable, ph);
+  // Keep the original span order for boundary resolution. Only the per-note
+  // pointer lists are sorted later for the timing writeback.
+  struct NoteGroup {
+    std::vector<const PhonemeSpan*> spans;
+    std::vector<size_t> records;
+  };
+  std::map<std::string, NoteGroup> groups;
+  for (const auto& span : spans) groups[span.note].spans.push_back(&span);
+  for (size_t i = 0; i < stageRecords.size(); ++i) {
+    const auto& stage = stageRecords[i];
+    if (stage.hasNote) groups[stage.note].records.push_back(i);
+  }
 
   // ---- ① note 边界（含 onset 借用归属；DROP_CODA_WIN 默认关）----
   std::vector<LayoutNoteInput> planNotes;
+  planNotes.reserve(scoreNotes.size());
   for (size_t ni = 0; ni < scoreNotes.size(); ni++) {
     const ScoreNoteIn& n = scoreNotes[ni];
-    std::vector<PhonemeSpan> own;
-    for (const auto& x : spans)
-      if (x.note == n.id) own.push_back(x);
+    const auto& own = groups[n.id].spans;
     std::vector<StageTiming> set;
-    for (const auto& x : own)
-      if (!(x.kind == "onset" && n.putClearInPreviousNote && ni > 0))
-        set.push_back({x.start, x.end});
+    set.reserve(own.size());
+    for (const auto* x : own)
+      if (!(x->kind == "onset" && n.putClearInPreviousNote && ni > 0))
+        set.push_back({x->start, x->end});
     auto first = resolveBoundary(set, true, n.startSeconds, SR);
     auto end = resolveBoundary(set, false, n.endSeconds, SR);
     if (!first || !end) {
@@ -862,12 +875,9 @@ std::optional<ScorePlanResult> buildScorePlan(
   std::vector<LayoutStageInput> stagesIn = stageRecords;
   std::vector<std::string> warnings;
   for (const auto& n : scoreNotes) {
-    std::vector<size_t> recIdx;
-    for (size_t i = 0; i < stagesIn.size(); i++)
-      if (stagesIn[i].hasNote && stagesIn[i].note == n.id) recIdx.push_back(i);
-    std::vector<const PhonemeSpan*> js;
-    for (const auto& x : spans)
-      if (x.note == n.id) js.push_back(&x);
+    auto& group = groups.at(n.id);
+    const auto& recIdx = group.records;
+    auto& js = group.spans;
     std::stable_sort(
         js.begin(), js.end(), [](const PhonemeSpan* a, const PhonemeSpan* b) {
           return a->start < b->start;
@@ -903,7 +913,7 @@ std::optional<ScorePlanResult> buildScorePlan(
   bp.referenceHeight = o.referenceHeight;
   bp.height = o.height;
   bp.notes = std::move(planNotes);
-  bp.stages = stagesIn;
+  bp.stages = std::move(stagesIn);
   bp.hasCfEnvelopes = o.hasCfEnvelopes;
   bp.cfEnvelopes = o.cfEnvelopes;
   auto plan = buildPlan(bp, phones, error);
@@ -911,8 +921,8 @@ std::optional<ScorePlanResult> buildScorePlan(
 
   ScorePlanResult out;
   out.plan = std::move(*plan);
-  out.scoreSpans = spans;
-  out.stageRecords = stagesIn;
+  out.scoreSpans = std::move(spans);
+  out.stageRecords = std::move(bp.stages);
   out.secondsWritebackWarnings = std::move(warnings);
   return out;
 }
