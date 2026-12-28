@@ -228,6 +228,31 @@ TEST_F(TimbreModelTest, F32SourceModelMatchesF64Reference) {
   }
 }
 
+TEST_F(TimbreModelTest, F32PackedWeightsPreserveOffsetsAndEmptyRows) {
+  const auto model = supercharm::engine::TimbreModel::from_fricative_source(
+      source_path_.string(),
+      ins::CPUPlace(),
+      supercharm::engine::ComputeDtype::F32);
+  ins::RowDotBatch<double> batch(model.stored_bands());
+  const double weights[] = {0.1, -0.25};
+  batch.append(0.5, 1, weights, 2);
+  batch.repeat(1.25);
+  batch.append(-1.0, 2, weights, 2);
+  batch.append(7.0, 0, nullptr, 0);
+  batch.append(8.0, 3, weights, 1);
+  const auto actual = model.sample_batch(batch);
+  std::vector<double> dense(5000);
+  for (size_t offset : {1u, 1001u, 2002u}) {
+    dense[offset] = weights[0];
+    dense[offset + 1] = weights[1];
+  }
+  dense[4003] = weights[0];
+  EXPECT_EQ(actual, model.sample_at_rows({0.5, 1.25, -1.0, 7.0, 8.0}, dense));
+  batch.clear();
+  batch.append(0.0, 0, nullptr, 0);
+  EXPECT_EQ(model.sample_batch(batch), std::vector<double>{0.0});
+}
+
 TEST(TimbreModelErrorTest, RejectsMissingSourceFileWithFriendlyMessage) {
   const auto path = temp_source_path("supercharm_missing_fricative_source.bin");
   std::error_code error;
